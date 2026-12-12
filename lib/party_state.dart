@@ -16,6 +16,10 @@ class PartyState extends ChangeNotifier {
   Timer? _poll;
   bool _refreshing = false, _disposed = false;
   int _generation = 0;
+  // The exact error message refresh() itself last set, if any. A later
+  // successful refresh only clears `error` when it still matches this —
+  // so an unrelated action error the user hasn't seen yet is left alone.
+  String? _lastRefreshError;
   bool get isOwner => party != null && party!.ownerId == api.userId;
 
   void changed() {
@@ -76,15 +80,31 @@ class PartyState extends ChangeNotifier {
     try {
       final data =
           await api.request('GET', '/api/party') as Map<String, dynamic>;
-      if (generation == _generation) party = Party.fromJson(data);
+      if (generation == _generation) {
+        party = Party.fromJson(data);
+        if (error != null && error == _lastRefreshError) error = null;
+        _lastRefreshError = null;
+      }
     } on ApiError catch (e) {
       if (generation == _generation && e.status == 404) {
+        // A party that just disappeared (ended or a kick) deserves an
+        // explanation; a guest who was never in one, or who left/ended it
+        // themselves, should not see a notice at all.
+        final hadParty = party != null;
         party = null;
+        _lastRefreshError = null;
+        if (hadParty) {
+          error = 'This party has ended. Your favourites are saved for the next one.';
+        }
       } else if (generation == _generation) {
         error = e.message;
+        _lastRefreshError = e.message;
       }
     } catch (_) {
-      error = 'Reconnecting to the party…';
+      if (generation == _generation) {
+        error = 'Reconnecting to the party…';
+        _lastRefreshError = error;
+      }
     } finally {
       _refreshing = false;
       changed();
@@ -132,21 +152,21 @@ class PartyState extends ChangeNotifier {
 
   Future<void> search(String term) async {
     if (searching) return;
-    if (term.trim().length < 2) {
-      results = [];
-      error = null;
+    final trimmed = term.trim();
+    results = [];
+    error = null;
+    if (trimmed.length < 2) {
       searchWarnings = ['Enter at least two characters to search.'];
       changed();
       return;
     }
     searching = true;
-    error = null;
     searchWarnings = [];
     changed();
     try {
       final data = await api.request(
         'GET',
-        '/api/songs/search?term=${Uri.encodeQueryComponent(term.trim())}',
+        '/api/songs/search?term=${Uri.encodeQueryComponent(trimmed)}',
       ) as Map<String, dynamic>;
       results = data.containsKey('songs')
           ? (data['songs'] as List)
@@ -198,11 +218,14 @@ class PartyState extends ChangeNotifier {
     );
   });
 
-  Future<Party> advance(int version) async {
+  Future<Party> advance(int version, {bool local = false}) async {
     final generation = ++_generation;
     final updated = Party.fromJson(
-      await api.request('POST', '/api/party/next', {'version': version})
-          as Map<String, dynamic>,
+      await api.request(
+        'POST',
+        local ? '/api/party/local' : '/api/party/next',
+        {'version': version},
+      ) as Map<String, dynamic>,
     );
     if (generation != _generation) {
       throw ApiError('The party changed. Please retry.', 409);

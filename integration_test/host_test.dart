@@ -6,6 +6,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 import 'package:song_voter/api.dart';
 import 'package:song_voter/app.dart';
 import 'package:song_voter/party_state.dart';
+import 'package:song_voter/host_stage.dart';
 import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 
 void main() {
@@ -40,12 +41,17 @@ void main() {
     await tester.tap(find.text('Create party'));
     await until(() => state.party != null);
     await tester.pump(const Duration(seconds: 1));
-    expect(
-      find
-          .widgetWithText(TextField, 'Find a song or paste a link')
-          .hitTestable(),
-      findsOneWidget,
+    final stage = tester.state(find.byType(HostStage));
+    final search = find.widgetWithText(
+      TextField,
+      'Find a song or paste a link',
     );
+    await tester.ensureVisible(search);
+    await tester.pumpAndSettle();
+    expect(search.hitTestable(), findsOneWidget);
+    expect(tester.state(find.byType(HostStage)), same(stage));
+    await tester.ensureVisible(find.byType(HostStage));
+    await tester.pumpAndSettle();
     final qr = find.byType(QrImageView);
     expect(
       find.byWidgetPredicate(
@@ -80,6 +86,7 @@ void main() {
     await tester.tap(find.text('Start the music'));
     await until(() => state.party?.currentSong != null);
     expect(state.party!.currentSong!.id, selected.id);
+    await until(() => find.byType(YoutubePlayer).evaluate().isNotEmpty);
     checkQr();
     if (const bool.fromEnvironment('LIVE_PLAYBACK')) {
       final controller = tester

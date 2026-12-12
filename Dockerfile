@@ -1,5 +1,5 @@
 FROM debian:trixie-slim AS build
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl git unzip xz-utils libglu1-mesa && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates clang g++ curl git unzip xz-utils libglu1-mesa && rm -rf /var/lib/apt/lists/*
 RUN git clone --depth 1 --branch 3.47.5 https://github.com/flutter/flutter.git /opt/flutter
 ENV PATH="/opt/flutter/bin:${PATH}"
 RUN flutter config --no-analytics && flutter precache --web

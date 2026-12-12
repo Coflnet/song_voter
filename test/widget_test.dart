@@ -36,6 +36,7 @@ class GuestApi extends SongVoterApi {
   Future<dynamic> request(String method, String path, [dynamic body]) async {
     calls.add('$method $path');
     if (path == '/api/lists/favourites') return {'id': 'list', 'songs': []};
+    if (path == '/api/party') throw ApiError('Could not create the party.');
     if (path == '/api/party/add' || path.startsWith('/api/party/removeVote/')) {
       return action != null
           ? action!.future
@@ -138,6 +139,10 @@ void main() {
     );
     await tester.tap(find.text('Host a party'));
     await tester.pumpAndSettle();
+    expect(
+      find.text('You can also play music files from this device.'),
+      findsOneWidget,
+    );
     await tester.enterText(find.byType(TextFormField), '   ');
     await tester.pumpAndSettle();
     expect(find.text('Enter a party name.'), findsOneWidget);
@@ -162,6 +167,17 @@ void main() {
           )
           .onPressed,
       isNotNull,
+    );
+    await tester.tap(find.text('Create party'));
+    await tester.pumpAndSettle();
+    expect(find.text('Could not create the party.'), findsOneWidget);
+    await tester.ensureVisible(find.text('Host a party'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Host a party'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<TextFormField>(find.byType(TextFormField)).initialValue,
+      'Kitchen',
     );
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
@@ -211,6 +227,10 @@ void main() {
   testWidgets(
     'German device locale localizes guest actions and Material controls',
     (tester) async {
+      tester.view.physicalSize = const Size(320, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
       tester.binding.platformDispatcher.localesTestValue = const [
         Locale('de', 'DE'),
       ];
@@ -219,7 +239,15 @@ void main() {
       await tester.pumpWidget(SongVoterApp(state: state));
       await tester.pumpAndSettle();
       expect(find.text('Beitreten'), findsOneWidget);
-      expect(find.text('Partycode oder Einladungslink'), findsOneWidget);
+      final invite = find.widgetWithText(
+        TextField,
+        'Partycode oder Einladungslink',
+      );
+      expect(invite, findsOneWidget);
+      expect(
+        tester.getTopLeft(find.text('Beitreten')).dy,
+        greaterThan(tester.getBottomLeft(invite).dy),
+      );
       expect(find.text('Join'), findsNothing);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
@@ -240,5 +268,40 @@ void main() {
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
     state.dispose();
+  });
+
+  testWidgets(
+    'without a party, favourites render as a heading instead of a lone segment',
+    (tester) async {
+      // Tall enough that the whole scrollable page is built and on screen —
+      // the lazy sliver only mounts children near the viewport.
+      tester.view.physicalSize = const Size(390, 2000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final state = PartyState(SongVoterApi())..ready = true;
+      await tester.pumpWidget(SongVoterApp(state: state));
+      await tester.pumpAndSettle();
+      expect(find.byType(SegmentedButton<int>), findsNothing);
+      expect(find.text('Your favourites'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+      state.dispose();
+    },
+  );
+
+  test('canHost allows any web browser plus native Android/iOS, not native desktop', () {
+    expect(computeCanHost(web: true, platform: TargetPlatform.windows), isTrue);
+    expect(computeCanHost(web: true, platform: TargetPlatform.iOS), isTrue);
+    expect(
+      computeCanHost(web: false, platform: TargetPlatform.android),
+      isTrue,
+    );
+    expect(computeCanHost(web: false, platform: TargetPlatform.iOS), isTrue);
+    expect(
+      computeCanHost(web: false, platform: TargetPlatform.windows),
+      isFalse,
+    );
+    expect(computeCanHost(web: false, platform: TargetPlatform.macOS), isFalse);
   });
 }

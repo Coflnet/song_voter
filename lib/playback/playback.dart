@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import '../api.dart';
 import '../models.dart';
 import '../party_state.dart';
+import 'auto_dj.dart';
 
 class PlaybackEvent {
   const PlaybackEvent(this.sourceId, {this.ended = false, this.error});
@@ -26,75 +27,206 @@ abstract class PlaybackAdapter {
 
 class HostPlayback extends ChangeNotifier {
   HostPlayback(this.state, this.adapters) {
+    mixer = AutoDjMixer(
+      () {
+        if (busy || error != null) return;
+        if (pending.isNotEmpty || mixer.ended) {
+          unawaited(next(automatic: true));
+        } else {
+          mixer.fadeTail();
+        }
+      },
+      () {
+        _cueNext();
+        _changed();
+      },
+    );
     for (final adapter in adapters) {
       _subscriptions.add(
         adapter.events.listen((event) {
-          if (active != adapter || _sourceId != event.sourceId || busy) return;
+          if (active != adapter || _sourceId != event.sourceId) return;
           if (event.error != null) {
             error = event.error;
-            notifyListeners();
-          } else if (event.ended) {
-            unawaited(next(expectedVersion: _playingVersion));
+            _changed();
+          } else if (event.ended && !busy && error == null) {
+            unawaited(next(expectedVersion: _playingVersion, automatic: true));
           }
         }),
       );
     }
   }
+
   final PartyState state;
   final List<PlaybackAdapter> adapters;
   final List<StreamSubscription<PlaybackEvent>> _subscriptions = [];
+  late final AutoDjMixer mixer;
+  final library = <LocalTrack>[], pending = <LocalTrack>[];
+  LocalTrack? _cued;
+  Future<Deck?>? _opening;
   PlaybackAdapter? active;
   String? _sourceId, error;
   int? _playingVersion;
   bool busy = false, paused = false, _disposed = false;
+  bool get playing => active != null || mixer.playing;
+  bool get canAdvance =>
+      pending.isNotEmpty ||
+      mixer.mixing ||
+      state.party?.queue.any((e) => e.playable && e.votes > 0) == true;
 
-  Future<void> next({int? expectedVersion}) async {
-    if (busy || !state.isOwner) return;
+  void _changed() {
+    if (!_disposed) notifyListeners();
+  }
+
+  void addFiles(List<LocalTrack> tracks) {
+    if (_disposed) {
+      for (final track in tracks) {
+        track.dispose?.call();
+      }
+      return;
+    }
+    library.addAll(tracks);
+    pending.addAll(tracks);
+    _cueNext();
+    _changed();
+  }
+
+  void queue(LocalTrack track, {bool first = false, bool remove = false}) {
+    if (busy || track == mixer.current || track == mixer.incoming) return;
+    if (error == localError && track == pending.firstOrNull) error = null;
+    pending.remove(track);
+    if (!remove) pending.insert(first ? 0 : pending.length, track);
+    _cueNext();
+    _changed();
+  }
+
+  // Decode the next track while the current one is playing. A reordered or
+  // abandoned cue must release its native source even if it is still loading.
+  void _cueNext() {
+    final track = _disposed || mixer.mixing ? null : pending.firstOrNull;
+    if (_cued == track) return;
+    _discardCue();
+    if (track == null) return;
+    _cued = track;
+    _opening = track.open().then<Deck?>((deck) => deck, onError: (_) => null);
+  }
+
+  void _discardCue() {
+    unawaited(_opening?.then((deck) => deck?.close()));
+    _opening = null;
+    _cued = null;
+  }
+
+  Future<void> next({
+    int? expectedVersion,
+    bool automatic = false,
+    bool partyOnly = false,
+  }) async {
+    if (_disposed || busy || !state.isOwner) return;
+    if (mixer.mixing) {
+      mixer.finish();
+      return;
+    }
+    await _run(() async {
+      if (!partyOnly && pending.isNotEmpty) {
+        await _playLocal();
+        return;
+      }
+      if (mixer.playing && !canAdvance) {
+        await stop();
+        return;
+      }
+      final version = expectedVersion ?? state.party!.version;
+      if (!automatic) await mixer.fadeOut();
+      if (_disposed) return;
+      await stop();
+      if (!_disposed) await _play(await state.advance(version));
+    });
+  }
+
+  Future<void> _playLocal() async {
+    final track = pending.first;
+    _cueNext();
+    final deck = await _opening!;
+    if (_disposed) return;
+    _opening = null;
+    _cued = null;
+    if (deck == null) throw ApiError(localError);
+    try {
+      final fromYoutube = active?.platform == 'youtube';
+      if (state.party!.currentSong != null) {
+        await state.advance(
+          _playingVersion ?? state.party!.version,
+          local: true,
+        );
+      }
+      if (!_disposed && active != null) await stop();
+      if (_disposed) {
+        deck.close();
+        return;
+      }
+      try {
+        mixer.play(track, deck, fadeIn: fromYoutube);
+      } catch (_) {
+        throw ApiError(localError);
+      }
+      pending.removeAt(0);
+      paused = false;
+      _cueNext();
+    } catch (_) {
+      deck.close();
+      rethrow;
+    }
+  }
+
+  Future<void> retry() {
+    final local = error == localError && pending.isNotEmpty;
+    return _run(() async {
+      if (local) {
+        await _playLocal();
+      } else {
+        await stop();
+        await _play(state.party!);
+      }
+    });
+  }
+
+  static const localError = 'Could not play this file. Retry or skip it.';
+
+  Future<void> skipFailed() async {
+    if (error == localError && pending.isNotEmpty) {
+      pending.removeAt(0);
+      _cueNext();
+      if (!canAdvance) {
+        error = null;
+        _changed();
+        return;
+      }
+    }
+    await next();
+  }
+
+  Future<void> _run(Future<void> Function() action) async {
+    if (_disposed || busy || !state.isOwner) return;
     busy = true;
     error = null;
-    notifyListeners();
+    _changed();
     try {
-      await active?.stop();
-      final party = await state.advance(
-        expectedVersion ?? state.party!.version,
-      );
-      await _play(party);
+      await action();
     } catch (e) {
       error = e is ApiError
           ? e.message
           : 'Playback interrupted. Reconnect or retry this song.';
-      await state.refresh();
+      if (e is ApiError && e.status == 409) await state.refresh();
     } finally {
       busy = false;
-      if (!_disposed) notifyListeners();
-    }
-  }
-
-  Future<void> retry() async {
-    if (busy || !state.isOwner) return;
-    busy = true;
-    error = null;
-    notifyListeners();
-    try {
-      await _play(state.party!);
-    } catch (_) {
-      error = 'Could not play this song. Reconnect the music app or skip it.';
-    } finally {
-      busy = false;
-      if (!_disposed) notifyListeners();
+      _changed();
     }
   }
 
   Future<void> _play(Party party) async {
-    if (_disposed) return;
-    final song = party.currentSong;
-    _sourceId = null;
-    if (song == null) {
-      active = null;
-      return;
-    }
+    if (_disposed || party.currentSong == null) return;
     for (final adapter in adapters) {
-      final source = song.sources
+      final source = party.currentSong!.sources
           .where(
             (s) =>
                 s.platform == adapter.platform &&
@@ -102,7 +234,6 @@ class HostPlayback extends ChangeNotifier {
           )
           .firstOrNull;
       if (source == null) continue;
-      await active?.stop();
       await adapter.connect();
       if (_disposed) {
         await adapter.dispose();
@@ -111,17 +242,20 @@ class HostPlayback extends ChangeNotifier {
       active = adapter;
       _sourceId = source.id;
       _playingVersion = party.version;
+      _changed();
       await adapter.play(source);
-      paused = false;
       return;
     }
     throw ApiError('Connect a music platform that can play this song.');
   }
 
   Future<void> togglePause() async {
-    if (active == null || busy) return;
+    if (!playing || busy) return;
+    busy = true;
     try {
-      if (paused) {
+      if (mixer.playing) {
+        mixer.setPaused(!paused);
+      } else if (paused) {
         await active!.resume();
       } else {
         await active!.pause();
@@ -129,19 +263,29 @@ class HostPlayback extends ChangeNotifier {
       paused = !paused;
     } catch (_) {
       error = 'Playback disconnected. Try playing this song again.';
+    } finally {
+      busy = false;
     }
-    if (!_disposed) notifyListeners();
+    _changed();
   }
 
   Future<void> stop() async {
     _sourceId = null;
+    _playingVersion = null;
+    mixer.stop();
     await active?.stop();
     active = null;
+    paused = false;
   }
 
   @override
   void dispose() {
     _disposed = true;
+    _discardCue();
+    mixer.dispose();
+    for (final track in library) {
+      track.dispose?.call();
+    }
     for (final subscription in _subscriptions) {
       unawaited(subscription.cancel());
     }

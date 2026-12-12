@@ -115,6 +115,17 @@ const _german = <String, String>{
   "Connection interrupted. Please try again.":
       "Verbindung unterbrochen. Bitte versuche es erneut.",
   "Reconnecting to the party…": "Verbindung zur Party wird wiederhergestellt …",
+  "This party has ended. Your favourites are saved for the next one.": "Diese Party ist vorbei. Deine Favoriten bleiben für die nächste gespeichert.",
+  "Add a song below or let guests scan the QR code.":
+      "Füge unten einen Song hinzu oder lass Gäste den QR-Code scannen.",
+  "These songs only work with music apps this party doesn’t use. Add a YouTube song to get started.": "Diese Songs passen nur zu Musik-Apps, die diese Party nicht nutzt. Füge einen YouTube-Song hinzu, um zu starten.",
+  "Skip song": "Song überspringen",
+  "Use a YouTube playlist link instead":
+      "Stattdessen einen YouTube-Playlistlink verwenden",
+  "Your device profile": "Dein Geräteprofil",
+  "Close": "Schließen",
+  "Prefer the Android app? Download it here.":
+      "Lieber die Android-App? Hier herunterladen.",
   "Enter the party code or paste its invite link.":
       "Gib den Partycode ein oder füge den Einladungslink ein.",
   "No songs found. Try another artist or paste a song link.": "Keine Songs gefunden. Versuche einen anderen Künstler oder füge einen Songlink ein.",
@@ -178,4 +189,24 @@ const _german = <String, String>{
   "Spotify search is temporarily unavailable. You can still choose other results.": "Die Suche auf Spotify ist vorübergehend nicht verfügbar. Du kannst andere Ergebnisse auswählen.",
   "Spotify could not load that song. Try another link.":
       "Spotify konnte diesen Song nicht laden. Versuche einen anderen Link.",
+  'You can also play music files from this device.':
+      'Du kannst auch Musikdateien von diesem Gerät abspielen.',
+  'Transitions': 'Übergänge',
+  'Fade length': 'Überblenddauer',
+  'Align local beats': 'Beats lokaler Songs ausrichten',
+  'Match nearby tempos and line up beats when the rhythm is clear.': 'Ähnliche Tempi angleichen und die Beats bei erkennbarem Rhythmus synchronisieren.',
+  'Local files crossfade. YouTube fades between videos. Spotify switches without mixing.': 'Lokale Songs werden überblendet. YouTube blendet nacheinander aus und ein. Spotify wechselt ohne Mix.',
+  'Local library': 'Lokale Musik',
+  'Files stay on this device for this party. Queued files play before the next guest request.': 'Dateien bleiben für diese Party auf diesem Gerät. Sie laufen vor dem nächsten Gästewunsch.',
+  'Add files': 'Dateien hinzufügen',
+  'Play party queue': 'Party-Warteschlange abspielen',
+  'Play next': 'Als Nächstes spielen',
+  'Remove from queue': 'Aus der Warteschlange nehmen',
+  'Add to queue': 'In die Warteschlange',
+  'Finish mix': 'Mix abschließen',
+  'Done': 'Fertig',
+  'Crossfade': 'Überblenden',
+  'Could not open files. Choose MP3, WAV or FLAC.':
+      'Dateien konnten nicht geöffnet werden. Wähle MP3, WAV oder FLAC.',
+  'Could not play this file. Retry or skip it.': 'Diese Datei konnte nicht abgespielt werden. Versuche es erneut oder überspringe sie.',
 };

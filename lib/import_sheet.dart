@@ -113,16 +113,24 @@ class _ImportSheetState extends State<ImportSheet> {
   }
 
   Future<void> import({String? id, String? url}) => run(() async {
-    final result = await api.request('POST', '/api/import/$provider', {
+    // Without a connected account, only YouTube's link import works without
+    // one — route a pasted link there so the fallback we point to actually
+    // works, even from the Spotify sheet.
+    final target = url != null && !available ? 'youtube' : provider;
+    final result = await api.request('POST', '/api/import/$target', {
       'listId': ?id,
       'url': ?url,
     }) as Map<String, dynamic>;
     await widget.state.loadFavourites();
     await widget.state.refresh();
     if (!mounted) return;
-    final count = result['added'];
+    final count = result['added'] as int? ?? 0;
     final full = result['limitReached'] == true;
-    final message = context.german
+    final message = count == 0
+        ? (context.german
+              ? 'Keine neuen Favoriten gefunden. Versuche eine andere Liste oder einen Link.'
+              : 'No new favourites found. Try another list or paste a link.')
+        : context.german
         ? '$count ${count == 1 ? 'Favorit' : 'Favoriten'} hinzugefügt.${full ? ' Deine 30 Plätze sind voll.' : ''}'
         : '$count ${count == 1 ? 'favourite' : 'favourites'} added.${full ? ' Your 30 spaces are full.' : ''}';
     ScaffoldMessenger.of(context)
@@ -172,9 +180,19 @@ class _ImportSheetState extends State<ImportSheet> {
             if (error != null)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 12),
-                child: Text(
-                  context.tr(error!),
-                  style: const TextStyle(color: Color(0xffffbbac)),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      context.tr(error!),
+                      style: const TextStyle(color: Color(0xffffbbac)),
+                    ),
+                    const SizedBox(height: 8),
+                    OutlinedButton(
+                      onPressed: busy ? null : load,
+                      child: Text(context.tr('Try again')),
+                    ),
+                  ],
                 ),
               ),
             Expanded(
@@ -235,8 +253,17 @@ class _ImportSheetState extends State<ImportSheet> {
                     ),
                   const SizedBox(height: 16),
                   TextButton(
-                    onPressed: () => setState(() => paste = !paste),
-                    child: Text(context.tr('Use a playlist link instead')),
+                    onPressed: () => setState(() {
+                      paste = !paste;
+                      if (paste) error = null;
+                    }),
+                    child: Text(
+                      context.tr(
+                        available
+                            ? 'Use a playlist link instead'
+                            : 'Use a YouTube playlist link instead',
+                      ),
+                    ),
                   ),
                   if (paste) ...[
                     TextField(

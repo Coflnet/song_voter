@@ -5,22 +5,34 @@ import 'package:song_voter/api.dart';
 import 'package:song_voter/models.dart';
 import 'package:song_voter/party_state.dart';
 import 'package:song_voter/playback/playback.dart';
+import 'package:song_voter/playback/auto_dj.dart';
 
-Party party(int version, String platform) => Party.fromJson({
+import 'auto_dj_test.dart' show FakeDeck, track;
+
+Party party(int version, String? platform) => Party.fromJson({
   'id': 'party',
   'name': 'Kitchen',
   'ownerId': 'host',
   'version': version,
   'members': 2,
   'platforms': ['youtube', 'spotify'],
-  'queue': [],
-  'currentSong': {
-    'id': 'song$version',
-    'title': 'Song $version',
-    'occurences': [
-      {'platform': platform, 'externalId': 'source$version'},
-    ],
-  },
+  'queue': [
+    {
+      'song': {'id': 'queued', 'title': 'Request'},
+      'votes': 2,
+      'playable': true,
+      'favourite': false,
+    },
+  ],
+  'currentSong': platform == null
+      ? null
+      : {
+          'id': 'song$version',
+          'title': 'Song $version',
+          'occurences': [
+            {'platform': platform, 'externalId': 'source$version'},
+          ],
+        },
 });
 
 class TestState extends PartyState {
@@ -30,13 +42,17 @@ class TestState extends PartyState {
   }
   int calls = 0;
   @override
-  Future<Party> advance(int version) async {
+  Future<Party> advance(int version, {bool local = false}) async {
     calls++;
     await Future<void>.delayed(Duration.zero);
     if (version != this.party!.version) throw ApiError('Stale playback', 409);
     return this.party = party(
       version + 1,
-      version == 0 ? 'youtube' : 'spotify',
+      local
+          ? null
+          : version == 0
+          ? 'youtube'
+          : 'spotify',
     );
   }
 
@@ -79,6 +95,82 @@ class FakePlayer extends PlaybackAdapter {
 }
 
 void main() {
+  test(
+    'private tracks clear the stream once, then return to the voted queue',
+    () async {
+      final state = TestState(),
+          youtube = FakePlayer('youtube'),
+          spotify = FakePlayer('spotify');
+      final player = HostPlayback(state, [youtube, spotify]);
+      addTearDown(state.dispose);
+      addTearDown(player.dispose);
+      final a = FakeDeck(), b = FakeDeck();
+      await player.next();
+      player.addFiles([track('first', a), track('second', b)]);
+      await player.next();
+      expect(youtube.playing, isFalse);
+      expect(state.party!.currentSong, isNull);
+      expect(a.started, isTrue);
+      youtube.controller.add(const PlaybackEvent('source1', ended: true));
+      await Future<void>.delayed(Duration.zero);
+      expect(player.pending.single.title, 'second');
+      await player.next();
+      expect(player.mixer.mixing, isTrue);
+      expect(state.calls, 2);
+      await player.next();
+      expect(a.closed, isTrue);
+      expect(b.gain, 1);
+      b.position = b.duration;
+      await player.next(automatic: true);
+      expect(b.closed, isTrue);
+      expect(spotify.playing, isTrue);
+      expect(state.calls, 3);
+    },
+  );
+
+  test(
+    'a broken file can be skipped without stopping the current track',
+    () async {
+      final state = TestState(), youtube = FakePlayer('youtube');
+      final player = HostPlayback(state, [youtube]);
+      addTearDown(state.dispose);
+      addTearDown(player.dispose);
+      await player.next();
+      final deck = FakeDeck();
+      player.addFiles([
+        LocalTrack('bad', () async => throw const FormatException()),
+        track('ok', deck),
+      ]);
+      await player.next();
+      expect(player.error, HostPlayback.localError);
+      expect(youtube.playing, isTrue);
+      expect(state.calls, 1);
+      await player.skipFailed();
+      expect(deck.started, isTrue);
+      expect(player.error, isNull);
+      expect(player.pending, isEmpty);
+    },
+  );
+
+  test(
+    'replacing a loading cue and closing the party release both files',
+    () async {
+      final state = TestState();
+      final player = HostPlayback(state, []);
+      final a = FakeDeck(), b = FakeDeck();
+      final open = Completer<Deck>();
+      final second = track('b', b);
+      player.addFiles([LocalTrack('a', () => open.future), second]);
+      player.queue(second, first: true);
+      player.dispose();
+      open.complete(a);
+      await Future<void>.delayed(Duration.zero);
+      expect(a.closed && b.closed, isTrue);
+      expect(a.started || b.started, isFalse);
+      state.dispose();
+    },
+  );
+
   test('real end events advance once and stop the previous provider before playing the next', () async {
     final state = TestState(),
         youtube = FakePlayer('youtube'),
@@ -112,4 +204,24 @@ void main() {
     player.dispose();
     state.dispose();
   });
+  test(
+    'skipping from a playback error advances past the failed song',
+    () async {
+      final state = TestState(),
+          youtube = FakePlayer('youtube')..fail = true,
+          spotify = FakePlayer('spotify');
+      final player = HostPlayback(state, [youtube, spotify]);
+      await player.next();
+      expect(player.error, isNotNull);
+      expect(state.calls, 1);
+      // Skip song reuses next() while still in the error state — it must not
+      // be stuck just because the previous adapter never finished playing.
+      await player.next();
+      expect(player.error, isNull);
+      expect(state.calls, 2);
+      expect(spotify.playing, isTrue);
+      player.dispose();
+      state.dispose();
+    },
+  );
 }

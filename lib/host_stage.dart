@@ -1,15 +1,51 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 
+import 'models.dart';
 import 'party_state.dart';
 import 'strings.dart';
+import 'playback/auto_dj.dart';
 import 'playback/playback.dart';
+import 'playback/local_audio.dart';
 import 'playback/native_adapters.dart';
+
+// The host can't start playback when the queue is empty or when none of its
+// songs match a platform this party plays — explain which, so the button
+// never just sits there disabled with no next step.
+String? startHint(Party party) {
+  if (party.currentSong != null) return null;
+  if (party.queue.every((entry) => entry.votes == 0)) {
+    return 'Add a song below or let guests scan the QR code.';
+  }
+  if (!canSkip(party)) {
+    return 'These songs only work with music apps this party doesn’t use. '
+        'Add a YouTube song to get started.';
+  }
+  return null;
+}
+
+bool canSkip(Party party) =>
+    party.queue.any((entry) => entry.playable && entry.votes > 0);
+
+// "Mixing into X" plus, once tempo matching is active, the BPM/rate detail —
+// pure so it's testable without pumping a widget.
+String mixStatusText({required bool german, required MixStatus status}) {
+  final base = german
+      ? 'Mischt zu ${status.title}'
+      : 'Mixing into ${status.title}';
+  final out = status.outgoingBpm?.round(), inn = status.incomingBpm?.round();
+  if (status.rate == 1 || out == null || inn == null) return base;
+  return '$base · $out → $inn BPM · ×${status.rate.toStringAsFixed(2)}';
+}
+
+String upNextText({required bool german, required String title}) =>
+    german ? 'Als Nächstes: $title' : 'Up next: $title';
 
 class HostStage extends StatefulWidget {
   const HostStage({super.key, required this.state});
@@ -22,24 +58,274 @@ class _HostStageState extends State<HostStage> with WidgetsBindingObserver {
   final youtubeKey = GlobalKey();
   late final YoutubePlayback youtube;
   late final HostPlayback player;
+  AutoDjMixer get mixer => player.mixer;
+  bool picking = false;
   @override
   void initState() {
     super.initState();
-    youtube = YoutubePlayback();
+    youtube = YoutubePlayback(() async {
+      await WidgetsBinding.instance.endOfFrame;
+      final target = youtubeKey.currentContext;
+      if (target != null && target.mounted) {
+        await Scrollable.ensureVisible(target, alignment: 0.1);
+      }
+    }, () => mixer.enabled ? mixer.fade : Duration.zero);
     player = HostPlayback(widget.state, [
       youtube,
-      SpotifyPlayback(widget.state.api),
+      if (!kIsWeb) SpotifyPlayback(widget.state.api),
     ]);
     WidgetsBinding.instance.addObserver(this);
-    unawaited(WakelockPlus.enable());
+    unawaited(_keepAwake(true));
+    unawaited(_loadAutoDj());
   }
+
+  Future<void> _keepAwake(bool enable) async {
+    try {
+      await WakelockPlus.toggle(enable: enable);
+    } catch (_) {
+      // Playback also works on devices that refuse a wake lock.
+    }
+  }
+
+  Future<void> _loadAutoDj() async {
+    try {
+      final storage = widget.state.api.storage;
+      final enabled = await storage.read(key: 'autoDj');
+      final seconds = int.tryParse(
+        await storage.read(key: 'fadeSeconds') ?? '',
+      );
+      final align = await storage.read(key: 'alignBeats');
+      if (!mounted) return;
+      setState(() {
+        mixer.enabled = enabled != 'off';
+        if (seconds != null) {
+          mixer.fade = Duration(seconds: seconds.clamp(1, 16));
+        }
+        mixer.alignBeats = align != 'off';
+      });
+    } catch (_) {
+      // Defaults also work when device storage is unavailable.
+    }
+  }
+
+  Future<void> _save(String key, String value) async {
+    try {
+      await widget.state.api.storage.write(key: key, value: value);
+    } catch (_) {
+      // Keep using this session's settings.
+    }
+  }
+
+  Future<void> _settings() => showModalBottomSheet<void>(
+    context: context,
+    useSafeArea: true,
+    showDragHandle: true,
+    builder: (context) => StatefulBuilder(
+      builder: (context, update) => ListView(
+        shrinkWrap: true,
+        padding: const EdgeInsets.fromLTRB(24, 0, 24, 28),
+        children: [
+          Text(
+            context.tr('Transitions'),
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
+          const SizedBox(height: 16),
+          Text('${context.tr('Fade length')} · ${mixer.fade.inSeconds} s'),
+          Slider(
+            min: 1,
+            max: 16,
+            divisions: 15,
+            value: mixer.fade.inSeconds.toDouble(),
+            label: '${mixer.fade.inSeconds} s',
+            onChanged: (v) =>
+                update(() => mixer.fade = Duration(seconds: v.round())),
+            onChangeEnd: (v) => _save('fadeSeconds', v.round().toString()),
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(context.tr('Align local beats')),
+            subtitle: Text(
+              context.tr(
+                'Match nearby tempos and line up beats when the rhythm is clear.',
+              ),
+            ),
+            value: mixer.alignBeats,
+            onChanged: (v) {
+              update(() => mixer.alignBeats = v);
+              unawaited(_save('alignBeats', v ? 'on' : 'off'));
+            },
+          ),
+          const SizedBox(height: 12),
+          Text(
+            context.tr(
+              'Local files crossfade. YouTube fades between videos. Spotify switches without mixing.',
+            ),
+          ),
+          const SizedBox(height: 16),
+          FilledButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(context.tr('Done')),
+          ),
+        ],
+      ),
+    ),
+  );
+
+  Future<void> _pickFiles() async {
+    setState(() => picking = true);
+    try {
+      final tracks = await pickAudio();
+      player.addFiles(tracks);
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            context.tr('Could not open files. Choose MP3, WAV or FLAC.'),
+          ),
+          action: SnackBarAction(
+            label: context.tr('Try again'),
+            onPressed: _pickFiles,
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => picking = false);
+    }
+  }
+
+  Future<void> _library() => showModalBottomSheet<void>(
+    context: context,
+    useSafeArea: true,
+    showDragHandle: true,
+    isScrollControlled: true,
+    builder: (context) => FractionallySizedBox(
+      heightFactor: 0.8,
+      child: ListenableBuilder(
+        listenable: player,
+        builder: (context, _) {
+          final pending = player.pending.toSet();
+          final tracks = [
+            ...player.pending,
+            ...player.library.where((track) => !pending.contains(track)),
+          ];
+          return ListView.builder(
+            itemCount: tracks.length + 2,
+            itemBuilder: (context, index) {
+              if (index == 0) {
+                return Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        context.tr('Local library'),
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        context.tr(
+                          'Files stay on this device for this party. Queued files play before the next guest request.',
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        children: [
+                          FilledButton.icon(
+                            icon: const Icon(Icons.library_music_outlined),
+                            onPressed: () {
+                              Navigator.pop(context);
+                              _pickFiles();
+                            },
+                            label: Text(context.tr('Add files')),
+                          ),
+                          if (widget.state.isOwner &&
+                              canSkip(widget.state.party!) &&
+                              !mixer.mixing)
+                            OutlinedButton(
+                              onPressed: player.busy
+                                  ? null
+                                  : () {
+                                      Navigator.pop(context);
+                                      player.next(partyOnly: true);
+                                    },
+                              child: Text(context.tr('Play party queue')),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
+                );
+              }
+              final i = index - 1;
+              if (i == tracks.length) {
+                return SafeArea(
+                  top: false,
+                  child: TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: Text(context.tr('Done')),
+                  ),
+                );
+              }
+              final track = tracks[i];
+              final queued = i < player.pending.length;
+              final current = track == mixer.current || track == mixer.incoming;
+              return ListTile(
+                leading: current
+                    ? const Icon(Icons.equalizer)
+                    : queued
+                    ? Text('${i + 1}')
+                    : const Icon(Icons.music_note),
+                title: Text(
+                  track.title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                trailing: current
+                    ? null
+                    : Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (i != 0 || !queued)
+                            IconButton(
+                              tooltip: context.tr('Play next'),
+                              icon: const Icon(Icons.playlist_play),
+                              onPressed: player.busy
+                                  ? null
+                                  : () => player.queue(track, first: true),
+                            ),
+                          IconButton(
+                            tooltip: context.tr(
+                              queued ? 'Remove from queue' : 'Add to queue',
+                            ),
+                            icon: Icon(
+                              queued
+                                  ? Icons.remove_circle_outline
+                                  : Icons.add_circle_outline,
+                            ),
+                            onPressed: player.busy
+                                ? null
+                                : () => player.queue(track, remove: queued),
+                          ),
+                        ],
+                      ),
+              );
+            },
+          );
+        },
+      ),
+    ),
+  );
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused &&
-        player.active?.platform == 'youtube') {
-      unawaited(player.active?.pause());
-      player.paused = true;
+    if ((state == AppLifecycleState.paused ||
+            state == AppLifecycleState.hidden) &&
+        player.active == youtube &&
+        !player.paused) {
+      unawaited(player.togglePause());
     }
     if (state == AppLifecycleState.resumed) unawaited(widget.state.refresh());
   }
@@ -48,7 +334,7 @@ class _HostStageState extends State<HostStage> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     player.dispose();
-    unawaited(WakelockPlus.disable());
+    unawaited(_keepAwake(false));
     super.dispose();
   }
 
@@ -113,156 +399,214 @@ class _HostStageState extends State<HostStage> with WidgetsBindingObserver {
           ],
         ),
       );
-      final video = SizedBox(
-        height: 200,
-        child: LayoutBuilder(
-          builder: (context, constraints) => Column(
-            children: [
-              Offstage(
-                offstage: player.active?.platform == 'spotify',
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(16),
-                  child: YoutubePlayer(
+      final local = mixer.current;
+      final title = local?.title ?? party.currentSong?.title;
+      final upcoming =
+          player.pending.firstOrNull?.title ?? party.nextSong?.title;
+      final showVideo = player.active == youtube;
+      final video = Offstage(
+        offstage: !showVideo,
+        child: youtube.controller == null
+            ? const SizedBox.shrink()
+            : SizedBox(
+                height: 200,
+                width: 300,
+                child: LayoutBuilder(
+                  builder: (context, constraints) => YoutubePlayer(
                     key: youtubeKey,
-                    controller: youtube.controller,
+                    controller: youtube.controller!,
                     aspectRatio: constraints.maxWidth / 200,
                     enableFullScreenOnVerticalDrag: false,
                     autoFullScreen: false,
                   ),
                 ),
               ),
-              if (player.active?.platform == 'spotify')
-                Container(
-                  height: 200,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: const Color(0xff172b22),
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.graphic_eq_rounded,
-                        size: 54,
-                        color: Color(0xff1ed760),
-                      ),
-                      Text(context.tr('Playing on Spotify')),
-                    ],
-                  ),
-                ),
-            ],
-          ),
-        ),
       );
-      final playback = Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      final details = Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const SizedBox(height: 12),
           Text(
-            party.currentSong?.title ?? context.tr('Ready when you are'),
+            title ?? context.tr('Ready when you are'),
             style: Theme.of(context).textTheme.titleLarge,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
           ),
-          Text(
-            party.currentSong?.artist ??
-                context.tr('Add a few favourites, then start the music.'),
-            style: const TextStyle(color: Color(0xffaaa7bc)),
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-          ),
+          if (local != null)
+            Text(
+              '${context.tr('Local library')}${mixer.bpm == null ? '' : ' · ${mixer.bpm!.round()} BPM'}',
+            )
+          else if (party.currentSong != null)
+            Text(
+              [
+                if (player.active?.platform == 'spotify')
+                  context.tr('Playing on Spotify'),
+                if (party.currentSong!.artist.isNotEmpty)
+                  party.currentSong!.artist,
+              ].join(' · '),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+          const SizedBox(height: 8),
+          if (mixer.status != null)
+            Text(
+              mixStatusText(german: context.german, status: mixer.status!),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            )
+          else if (upcoming != null)
+            Text(
+              upNextText(german: context.german, title: upcoming),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            )
+          else if (startHint(party) != null && local == null)
+            Text(context.tr(startHint(party)!)),
           const SizedBox(height: 12),
           Wrap(
             spacing: 8,
             runSpacing: 8,
             children: [
               FilledButton.icon(
-                onPressed: player.busy || party.queue.every((e) => !e.playable)
+                onPressed: player.busy || !player.canAdvance
                     ? null
                     : () => player.next(),
                 icon: Icon(
-                  party.currentSong == null
+                  title == null
                       ? Icons.play_arrow_rounded
                       : Icons.skip_next_rounded,
                 ),
                 label: Text(
-                  party.currentSong == null
-                      ? context.tr('Start the music')
-                      : context.tr('Next song'),
-                ),
-              ),
-              if (player.active != null)
-                OutlinedButton.icon(
-                  onPressed: player.togglePause,
-                  icon: Icon(player.paused ? Icons.play_arrow : Icons.pause),
-                  label: Text(
-                    player.paused ? context.tr('Resume') : context.tr('Pause'),
+                  context.tr(
+                    mixer.mixing
+                        ? 'Finish mix'
+                        : title == null
+                        ? 'Start the music'
+                        : 'Next song',
                   ),
                 ),
-              if (party.currentSong != null && player.active == null)
+              ),
+              if (player.playing)
+                OutlinedButton.icon(
+                  onPressed: player.busy ? null : player.togglePause,
+                  icon: Icon(player.paused ? Icons.play_arrow : Icons.pause),
+                  label: Text(context.tr(player.paused ? 'Resume' : 'Pause')),
+                )
+              else if (party.currentSong != null)
                 OutlinedButton(
-                  onPressed: player.retry,
+                  onPressed: player.busy ? null : player.retry,
                   child: Text(context.tr('Resume this song')),
                 ),
             ],
           ),
-          if (player.error != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+        ],
+      );
+      final controls = Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (player.busy || picking) const LinearProgressIndicator(),
+          if (mixer.mixing)
+            ValueListenableBuilder<double>(
+              valueListenable: mixer.progress,
+              builder: (context, progress, _) => Slider(
+                value: progress,
+                label:
+                    '${context.tr('Crossfade')} ${(progress * 100).round()}%',
+                onChanged: mixer.slide,
+                onChangeEnd: mixer.release,
+                semanticFormatterCallback: (v) =>
+                    '${context.tr('Crossfade')} ${(v * 100).round()}%',
+              ),
+            ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 12,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              TextButton.icon(
+                onPressed: picking
+                    ? null
+                    : player.library.isEmpty
+                    ? _pickFiles
+                    : _library,
+                icon: const Icon(Icons.library_music_outlined),
+                label: Text(context.tr('Local library')),
+              ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(
-                    context.tr(player.error!),
-                    style: const TextStyle(color: Color(0xffffbbac)),
+                  const Text('Auto DJ'),
+                  const SizedBox(width: 8),
+                  Semantics(
+                    label: 'Auto DJ',
+                    child: Switch(
+                      value: mixer.enabled,
+                      onChanged: (v) {
+                        setState(() => mixer.enabled = v);
+                        unawaited(_save('autoDj', v ? 'on' : 'off'));
+                      },
+                    ),
                   ),
-                  TextButton(
-                    onPressed: player.busy ? null : player.retry,
-                    child: Text(context.tr('Retry this song')),
+                  IconButton(
+                    tooltip: context.tr('Transitions'),
+                    icon: const Icon(Icons.tune),
+                    onPressed: mixer.enabled ? _settings : null,
                   ),
                 ],
               ),
+            ],
+          ),
+          if (player.error != null) ...[
+            Text(
+              context.tr(player.error!),
+              style: const TextStyle(color: Color(0xffffbbac)),
             ),
+            Wrap(
+              children: [
+                TextButton(
+                  onPressed: player.busy ? null : player.retry,
+                  child: Text(context.tr('Retry this song')),
+                ),
+                TextButton(
+                  onPressed: player.busy || !player.canAdvance
+                      ? null
+                      : player.skipFailed,
+                  child: Text(context.tr('Skip song')),
+                ),
+              ],
+            ),
+          ],
         ],
       );
-      return Container(
-        padding: const EdgeInsets.all(12),
-        margin: const EdgeInsets.only(bottom: 12),
-        decoration: BoxDecoration(
-          color: const Color(0xff211d34),
-          borderRadius: BorderRadius.circular(24),
-        ),
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final details = SizedBox(
-              height: 226,
-              child: SingleChildScrollView(child: playback),
-            );
-            return constraints.maxWidth >= 650
-                ? Row(
+      return Material(
+        color: const Color(0xff211d34),
+        borderRadius: BorderRadius.circular(24),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final wide = constraints.maxWidth >= 740;
+              final stacked = constraints.maxWidth < 355;
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (!wide) video,
+                  if (!wide && showVideo) const SizedBox(height: 12),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Expanded(child: video),
-                      const SizedBox(width: 16),
-                      Expanded(child: details),
-                      const SizedBox(width: 16),
-                      qr,
+                      if (wide) video,
+                      if (wide && showVideo) const SizedBox(width: 16),
+                      Expanded(flex: 4, child: details),
+                      if (!stacked) ...[const SizedBox(width: 12), qr],
                     ],
-                  )
-                : Column(
-                    children: [
-                      video,
-                      const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          Expanded(child: details),
-                          const SizedBox(width: 12),
-                          qr,
-                        ],
-                      ),
-                    ],
-                  );
-          },
+                  ),
+                  controls,
+                  if (stacked) Center(child: qr),
+                ],
+              );
+            },
+          ),
         ),
       );
     },

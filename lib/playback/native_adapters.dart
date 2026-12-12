@@ -6,12 +6,39 @@ import 'package:youtube_player_iframe/youtube_player_iframe.dart' as youtube;
 
 import '../api.dart';
 import '../models.dart';
+import 'auto_dj.dart';
 import 'playback.dart';
 
 class YoutubePlayback extends PlaybackAdapter {
-  YoutubePlayback() {
-    _subscription = controller.listen((value) {
-      final id = value.metaData.videoId;
+  YoutubePlayback(this.showPlayer, this.fade);
+  final Future<void> Function() showPlayer;
+  final Duration Function() fade;
+  youtube.YoutubePlayerController? controller;
+  final _events = StreamController<PlaybackEvent>.broadcast();
+  String? _expected;
+  int? _volume;
+  int? _lastVolume;
+  bool _adjusting = false;
+
+  @override
+  String get platform => 'youtube';
+  @override
+  Stream<PlaybackEvent> get events => _events.stream;
+
+  @override
+  Future<void> connect() async {
+    if (controller != null) return;
+    final player = controller = youtube.YoutubePlayerController(
+      params: const youtube.YoutubePlayerParams(
+        showFullscreenButton: false,
+        enableKeyboard: false,
+        playsInline: true,
+        origin: 'https://songvoter.party',
+      ),
+    );
+    player.listen((value) {
+      final id = _expected;
+      if (id == null) return;
       if (value.hasError) {
         _events.add(
           PlaybackEvent(
@@ -19,40 +46,101 @@ class YoutubePlayback extends PlaybackAdapter {
             error: 'YouTube cannot play this video here. Retry or skip it.',
           ),
         );
-      } else if (value.playerState == youtube.PlayerState.ended) {
+      } else if (value.metaData.videoId == id &&
+          value.playerState == youtube.PlayerState.ended) {
+        _expected = null;
         _events.add(PlaybackEvent(id, ended: true));
       }
     });
+    player.videoStateStream.listen((state) => _adjust(player, state.position));
   }
-  final controller = youtube.YoutubePlayerController(
-    params: const youtube.YoutubePlayerParams(
-      showFullscreenButton: false,
-      enableKeyboard: false,
-      playsInline: true,
-      origin: 'https://songvoter.party',
-    ),
-  );
-  final _events = StreamController<PlaybackEvent>.broadcast();
-  late final StreamSubscription<youtube.YoutubePlayerValue> _subscription;
+
+  // One visible iframe. Follow actual playback time, including pause and seek.
+  Future<void> _adjust(
+    youtube.YoutubePlayerController player,
+    Duration position,
+  ) async {
+    final meta = player.value.metaData;
+    if (_adjusting ||
+        _expected != meta.videoId ||
+        meta.duration <= Duration.zero ||
+        player.value.playerState != youtube.PlayerState.playing) {
+      return;
+    }
+    final window = fadeDuration(fade(), meta.duration) ~/ 2;
+    final remaining = meta.duration - position;
+    final edge = position < remaining ? position : remaining;
+    if (_volume == null && edge >= window) return;
+    _adjusting = true;
+    try {
+      final volume = _volume ?? await player.volume;
+      if (_expected != meta.videoId || volume == 0) return;
+      _volume = volume;
+      final gain = window == Duration.zero
+          ? 1
+          : equalPowerIncoming(edge.inMicroseconds / window.inMicroseconds);
+      final target = (volume * gain).round();
+      if (target != _lastVolume) {
+        await player.setVolume(target);
+        _lastVolume = target;
+      }
+      if (target == volume) _volume = null;
+    } catch (_) {
+      // A missed volume command must not interrupt playback.
+    } finally {
+      _adjusting = false;
+    }
+  }
+
   @override
-  String get platform => 'youtube';
+  Future<void> play(SongSource source) async {
+    await showPlayer();
+    final player = controller;
+    if (player == null) return;
+    _lastVolume = null;
+    _expected = source.id;
+    await player.loadVideoById(videoId: source.id);
+  }
+
   @override
-  Stream<PlaybackEvent> get events => _events.stream;
+  Future<void> pause() => controller!.pauseVideo();
   @override
-  Future<void> connect() async {}
+  Future<void> resume() async {
+    await showPlayer();
+    await controller?.playVideo();
+  }
+
   @override
-  Future<void> play(SongSource source) =>
-      controller.loadVideoById(videoId: source.id);
-  @override
-  Future<void> pause() => controller.pauseVideo();
-  @override
-  Future<void> resume() => controller.playVideo();
-  @override
-  Future<void> stop() => controller.stopVideo();
+  Future<void> stop() async {
+    _expected = null;
+    final player = controller;
+    if (player == null) return;
+    if (fade() > Duration.zero &&
+        player.value.playerState == youtube.PlayerState.playing) {
+      try {
+        final level = await player.volume;
+        if (level > 0) {
+          _volume ??= level;
+          for (var i = 1; i <= 8 && controller != null; i++) {
+            await player.setVolume((level * equalPowerOutgoing(i / 8)).round());
+            await Future<void>.delayed(const Duration(milliseconds: 75));
+          }
+        }
+      } catch (_) {
+        // Still stop the video if the iframe cannot change volume.
+      }
+    }
+    await controller?.stopVideo();
+    if (_volume != null) await controller?.setVolume(_volume!);
+    _volume = null;
+  }
+
   @override
   Future<void> dispose() async {
-    await _subscription.cancel();
-    await controller.close();
+    _expected = null;
+    final player = controller;
+    controller = null;
+    await player?.close();
     await _events.close();
   }
 }

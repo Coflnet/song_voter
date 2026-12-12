@@ -20,6 +20,9 @@ const surface = Color(0xff211d30);
 const muted = Color(0xffb2adc5);
 const lime = Color(0xffd4ff71);
 
+bool computeCanHost({required bool web, required TargetPlatform platform}) =>
+    web || platform == TargetPlatform.android || platform == TargetPlatform.iOS;
+
 class SongVoterApp extends StatelessWidget {
   const SongVoterApp({super.key, this.state});
   final PartyState? state;
@@ -75,10 +78,9 @@ class _PartyHomeState extends State<PartyHome> {
   StreamSubscription<Uri>? _links;
   int tab = 0;
   String? initialInvite;
-  bool get nativeHost =>
-      !kIsWeb &&
-      (defaultTargetPlatform == TargetPlatform.android ||
-          defaultTargetPlatform == TargetPlatform.iOS);
+  (String, bool)? hostDraft;
+  bool get canHost =>
+      computeCanHost(web: kIsWeb, platform: defaultTargetPlatform);
   @override
   void initState() {
     super.initState();
@@ -241,8 +243,7 @@ class _PartyHomeState extends State<PartyHome> {
   }
 
   Future<void> host() async {
-    var name = context.tr('My house party');
-    var spotify = false;
+    var (name, spotify) = hostDraft ?? (context.tr('My house party'), false);
     final result = await showDialog<(String, bool)>(
       context: context,
       builder: (context) => StatefulBuilder(
@@ -257,6 +258,11 @@ class _PartyHomeState extends State<PartyHome> {
                 TextFormField(
                   initialValue: name,
                   onChanged: (value) => update(() => name = value),
+                  onFieldSubmitted: (value) {
+                    if (value.trim().isNotEmpty) {
+                      Navigator.pop(context, (value.trim(), spotify));
+                    }
+                  },
                   maxLength: 30,
                   decoration: InputDecoration(
                     labelText: context.tr('Party name'),
@@ -271,15 +277,23 @@ class _PartyHomeState extends State<PartyHome> {
                   title: Text('YouTube'),
                   subtitle: Text(context.tr('Play videos on this device')),
                 ),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  value: spotify,
-                  onChanged: (value) => update(() => spotify = value),
-                  title: Text(context.tr('Add Spotify')),
-                  subtitle: Text(
-                    context.tr('Uses the Spotify app and your Premium account'),
+                if (!kIsWeb)
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    value: spotify,
+                    onChanged: (value) => update(() => spotify = value),
+                    title: Text(context.tr('Add Spotify')),
+                    subtitle: Text(
+                      context.tr(
+                        'Uses the Spotify app and your Premium account',
+                      ),
+                    ),
                   ),
+                Text(
+                  context.tr('You can also play music files from this device.'),
+                  style: const TextStyle(color: muted),
                 ),
+                const SizedBox(height: 8),
                 Text(
                   context.tr(
                     'Keep this screen open and connect your speakers. Guests only need the QR code.',
@@ -305,12 +319,20 @@ class _PartyHomeState extends State<PartyHome> {
       ),
     );
     if (result != null) {
+      hostDraft = result;
       if (result.$2) {
         await state.perform(() => SpotifyPlayback.authorize(state.api));
         if (state.error != null) return;
       }
       await state.create(result.$1, ['youtube', if (result.$2) 'spotify']);
+      if (state.party != null) hostDraft = null;
     }
+  }
+
+  void submitJoin() {
+    final trimmed = code.text.trim();
+    if (trimmed != code.text) code.text = trimmed;
+    unawaited(state.join(trimmed));
   }
 
   Future<void> leave() async {
@@ -346,12 +368,28 @@ class _PartyHomeState extends State<PartyHome> {
     if (yes == true) await state.leave();
   }
 
+  Future<void> showAccountInfo() => showDialog<void>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: Text(context.tr('Your device profile')),
+      content: Text(
+        context.tr('Your favourites stay on this device. No sign-in needed.'),
+      ),
+      actions: [
+        FilledButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text(context.tr('Close')),
+        ),
+      ],
+    ),
+  );
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: state,
     builder: (context, _) {
       final party = state.party;
-      final hosting = nativeHost && state.isOwner;
+      final hosting = canHost && state.isOwner;
       return Scaffold(
         appBar: AppBar(
           backgroundColor: ink,
@@ -362,11 +400,14 @@ class _PartyHomeState extends State<PartyHome> {
             children: [
               Icon(Icons.graphic_eq_rounded, color: lime),
               SizedBox(width: 10),
-              Text(
-                'songvoter',
-                style: TextStyle(
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: -1,
+              Flexible(
+                child: Text(
+                  'songvoter',
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: -1,
+                  ),
                 ),
               ),
             ],
@@ -380,12 +421,13 @@ class _PartyHomeState extends State<PartyHome> {
                 ),
               ),
             Padding(
-              padding: EdgeInsets.only(right: 20),
-              child: Tooltip(
-                message: context.tr(
+              padding: const EdgeInsets.only(right: 8),
+              child: IconButton(
+                tooltip: context.tr(
                   'Your favourites stay on this device. No sign-in needed.',
                 ),
-                child: Icon(Icons.account_circle_outlined, color: muted),
+                onPressed: showAccountInfo,
+                icon: const Icon(Icons.account_circle_outlined, color: muted),
               ),
             ),
           ],
@@ -398,7 +440,11 @@ class _PartyHomeState extends State<PartyHome> {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        if (state.busy) const CircularProgressIndicator(),
+                        // Never an empty screen: spin while there is nothing
+                        // to explain, and only ask to retry once there is an
+                        // actual error to retry from.
+                        if (state.error == null)
+                          const CircularProgressIndicator(),
                         const SizedBox(height: 24),
                         Text(
                           state.error == null
@@ -406,11 +452,13 @@ class _PartyHomeState extends State<PartyHome> {
                               : context.tr(state.error!),
                           textAlign: TextAlign.center,
                         ),
-                        if (!state.busy)
+                        if (state.error != null) ...[
+                          const SizedBox(height: 16),
                           FilledButton(
                             onPressed: () => state.initialize(initialInvite),
                             child: Text(context.tr('Try again')),
                           ),
+                        ],
                       ],
                     ),
                   ),
@@ -448,25 +496,12 @@ class _PartyHomeState extends State<PartyHome> {
                               ],
                             ),
                           ),
-                        if (hosting)
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 16),
-                            child: HostStage(
-                              key: ValueKey(party!.id),
-                              state: state,
-                            ),
-                          ),
                         Expanded(
                           child: RefreshIndicator(
                             onRefresh: state.refresh,
-                            child: ListView(
-                              key: ValueKey(party?.id ?? 'home'),
-                              padding: const EdgeInsets.fromLTRB(
-                                24,
-                                20,
-                                24,
-                                40,
-                              ),
+                            child: partyScroll(
+                              party: party,
+                              hosting: hosting,
                               children: [
                                 if (!hosting) ...[
                                   Row(
@@ -558,36 +593,12 @@ class _PartyHomeState extends State<PartyHome> {
                                           style: TextStyle(color: muted),
                                         ),
                                         const SizedBox(height: 16),
-                                        Row(
-                                          children: [
-                                            Expanded(
-                                              child: TextField(
-                                                controller: code,
-                                                autocorrect: false,
-                                                decoration: InputDecoration(
-                                                  labelText: context.tr(
-                                                    'Party code or invite link',
-                                                  ),
-                                                  fillColor: ink,
-                                                ),
-                                                onSubmitted: (_) =>
-                                                    state.join(code.text),
-                                              ),
-                                            ),
-                                            const SizedBox(width: 12),
-                                            FilledButton(
-                                              onPressed: state.busy
-                                                  ? null
-                                                  : () => state.join(code.text),
-                                              child: Text(context.tr('Join')),
-                                            ),
-                                          ],
-                                        ),
+                                        joinControls(),
                                       ],
                                     ),
                                   ),
                                   const SizedBox(height: 16),
-                                  if (nativeHost)
+                                  if (canHost)
                                     FilledButton.icon(
                                       onPressed: state.busy ? null : host,
                                       icon: const Icon(
@@ -606,6 +617,23 @@ class _PartyHomeState extends State<PartyHome> {
                                       icon: const Icon(Icons.phone_android),
                                       label: Text(
                                         context.tr('Get the Android host app'),
+                                      ),
+                                    ),
+                                  if (kIsWeb)
+                                    Padding(
+                                      padding: const EdgeInsets.only(top: 8),
+                                      child: TextButton(
+                                        onPressed: () => launchUrl(
+                                          Uri.parse(
+                                            'https://songvoter.party/downloads/songvoter.apk',
+                                          ),
+                                          mode: LaunchMode.externalApplication,
+                                        ),
+                                        child: Text(
+                                          context.tr(
+                                            'Prefer the Android app? Download it here.',
+                                          ),
+                                        ),
                                       ),
                                     ),
                                   const SizedBox(height: 32),
@@ -714,6 +742,7 @@ class _PartyHomeState extends State<PartyHome> {
                                       TextButton(
                                         onPressed: () {
                                           state.results = [];
+                                          state.searchWarnings = [];
                                           search.clear();
                                           state.changed();
                                         },
@@ -725,13 +754,13 @@ class _PartyHomeState extends State<PartyHome> {
                                     songRow(song),
                                 ],
                                 const SizedBox(height: 30),
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: SegmentedButton<int>(
-                                        showSelectedIcon: false,
-                                        segments: [
-                                          if (party != null)
+                                if (party != null)
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: SegmentedButton<int>(
+                                          showSelectedIcon: false,
+                                          segments: [
                                             ButtonSegment(
                                               value: 0,
                                               label: Text(
@@ -739,21 +768,31 @@ class _PartyHomeState extends State<PartyHome> {
                                               ),
                                               icon: Icon(Icons.queue_music),
                                             ),
-                                          ButtonSegment(
-                                            value: 1,
-                                            label: Text(
-                                              context.tr('Your favourites'),
+                                            ButtonSegment(
+                                              value: 1,
+                                              label: Text(
+                                                context.tr('Your favourites'),
+                                              ),
+                                              icon: Icon(
+                                                Icons.favorite_outline,
+                                              ),
                                             ),
-                                            icon: Icon(Icons.favorite_outline),
-                                          ),
-                                        ],
-                                        selected: {party == null ? 1 : tab},
-                                        onSelectionChanged: (value) =>
-                                            setState(() => tab = value.first),
+                                          ],
+                                          selected: {tab},
+                                          onSelectionChanged: (value) =>
+                                              setState(() => tab = value.first),
+                                        ),
                                       ),
+                                    ],
+                                  )
+                                else
+                                  Text(
+                                    context.tr('Your favourites'),
+                                    style: const TextStyle(
+                                      fontSize: 20,
+                                      fontWeight: FontWeight.bold,
                                     ),
-                                  ],
-                                ),
+                                  ),
                                 const SizedBox(height: 18),
                                 if (party != null && tab == 0) ...[
                                   if (party.queue.isEmpty)
@@ -804,6 +843,59 @@ class _PartyHomeState extends State<PartyHome> {
     },
   );
 
+  Widget joinControls() => LayoutBuilder(
+    builder: (context, constraints) {
+      final stacked = constraints.maxWidth < 300;
+      final field = TextField(
+        controller: code,
+        autocorrect: false,
+        textInputAction: TextInputAction.go,
+        decoration: InputDecoration(
+          labelText: context.tr('Party code or invite link'),
+          floatingLabelBehavior: FloatingLabelBehavior.always,
+          fillColor: ink,
+        ),
+        onSubmitted: (_) => submitJoin(),
+      );
+      return Flex(
+        direction: stacked ? Axis.vertical : Axis.horizontal,
+        crossAxisAlignment: stacked
+            ? CrossAxisAlignment.stretch
+            : CrossAxisAlignment.center,
+        children: [
+          if (stacked) field else Expanded(child: field),
+          const SizedBox(width: 12, height: 12),
+          FilledButton(
+            onPressed: state.busy ? null : submitJoin,
+            child: Text(context.tr('Join')),
+          ),
+        ],
+      );
+    },
+  );
+
+  Widget partyScroll({
+    required Party? party,
+    required bool hosting,
+    required List<Widget> children,
+  }) => CustomScrollView(
+    key: ValueKey(party?.id ?? 'home'),
+    slivers: [
+      // Keep playback mounted when the host scrolls away.
+      if (hosting)
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: HostStage(key: ValueKey(party!.id), state: state),
+          ),
+        ),
+      SliverPadding(
+        padding: const EdgeInsets.fromLTRB(24, 20, 24, 40),
+        sliver: SliverList.list(children: children),
+      ),
+    ],
+  );
+
   Widget empty(String title, String description) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 32),
     child: Column(
@@ -830,6 +922,7 @@ class _PartyHomeState extends State<PartyHome> {
   );
 
   Future<void> toggleSong(Song song, bool selected, bool queued) async {
+    if (state.busy) return;
     final inParty = state.party != null;
     await state.favourite(song, !selected);
     if (!mounted || state.error != null || !inParty) return;

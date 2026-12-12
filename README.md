@@ -4,13 +4,31 @@ Scan the host's QR, add a song, and heart your favourites. A guest profile is
 created automatically and saved on the device. No email, password, or account
 screen is required. YouTube and Spotify links share one party queue.
 
-Android is the primary host; iOS uses the same playback adapters and app source.
-The website is for guests. The host connects speakers, creates an event, and
-keeps the player/QR screen open. YouTube uses its visible IFrame player; Spotify
-uses the installed Spotify app through App Remote. Guests need neither SDK nor
+Host on Android or open [the web app](https://songvoter.party/app) for local
+files and YouTube. Keep the player and QR screen open on the speaker device.
+YouTube uses its visible IFrame player. On mobile, Spotify uses the installed
+Spotify app through App Remote. Guests need neither SDK nor
 provider account to join, search or vote. Importing private lists requires the
 chosen music account’s read-only authorization. Spotify hosts need an eligible Premium account and must grant
 Spotify's requested authorization.
+
+## Host controls
+
+* Choose **Local library** and select MP3, WAV or FLAC files. Tap **Start the
+  music** or **Next song**. The host keeps the files and filenames on this
+  device. Reopening the app or ending the party clears the selection.
+* Open **Local library** again to add, reorder or remove queued tracks. Local
+  tracks play first. **Play party queue** takes the next voted request right
+  away and keeps the remaining local queue. Local playback preserves votes.
+* Use the settings beside **Auto DJ** for a 1–16 second fade. Very short
+  tracks get shorter fades. Drag the slider during a mix or tap **Finish mix**.
+  Turn Auto DJ off for end-to-end playback without crossfading.
+* **Align local beats** estimates tempo and beat positions at each end of a
+  file. With a clear pulse, nearby tempos match within an 8% speed adjustment
+  before returning to normal. Pitch follows speed. Uncertain beats fall back
+  to a regular crossfade.
+* Only local files overlap. YouTube uses sequential fades where its player
+  supports volume control. Spotify switches without mixing or tempo changes.
 
 ## Develop
 

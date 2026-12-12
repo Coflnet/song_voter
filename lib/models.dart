@@ -4,10 +4,12 @@ class SongSource {
       id = json['externalId'] as String,
       artist = json['artist'] as String? ?? '',
       thumbnail = json['thumbnail'] as String?,
-      durationMs = json['durationMs'] as int? ?? 0;
+      durationMs = json['durationMs'] as int? ?? 0,
+      bpm = (json['bpm'] as num?)?.toDouble();
   final String platform, id, artist;
   final String? thumbnail;
   final int durationMs;
+  final double? bpm;
 }
 
 class Song {
@@ -46,6 +48,9 @@ class Party {
       currentSong = json['currentSong'] == null
           ? null
           : Song.fromJson(json['currentSong'] as Map<String, dynamic>),
+      nextSong = json['nextSong'] == null
+          ? null
+          : Song.fromJson(json['nextSong'] as Map<String, dynamic>),
       queue = (json['queue'] as List)
           .map((e) => QueueEntry.fromJson(e as Map<String, dynamic>))
           .toList();
@@ -53,6 +58,6 @@ class Party {
   final String? joinUrl, code;
   final int version, members;
   final List<String> platforms;
-  final Song? currentSong;
+  final Song? currentSong, nextSong;
   final List<QueueEntry> queue;
 }
