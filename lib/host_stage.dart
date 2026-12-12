@@ -713,12 +713,12 @@ class _HostStageState extends State<HostStage> with WidgetsBindingObserver {
                     ),
                     const SizedBox(height: 12),
                   ],
-                  if (!wide) video,
+                  if (!kIsWeb && !wide) video,
                   if (!wide && showVideo) const SizedBox(height: 12),
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      if (wide) video,
+                      if (!kIsWeb && wide) video,
                       if (wide && showVideo) const SizedBox(width: 16),
                       Expanded(
                         flex: 4,
