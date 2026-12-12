@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:spotify_sdk/spotify_sdk.dart';
 import 'package:youtube_player_iframe/youtube_player_iframe.dart' as youtube;
@@ -8,6 +9,19 @@ import '../api.dart';
 import '../models.dart';
 import 'auto_dj.dart';
 import 'playback.dart';
+
+class _YoutubeController extends youtube.YoutubePlayerController {
+  _YoutubeController({required super.params});
+
+  @override
+  Future<double> get duration async {
+    final seconds = await super.duration;
+    // The web bridge keys concurrent video data and duration replies by
+    // millisecond. A collision parses as zero, so read duration once alone.
+    if (kIsWeb && seconds == 0) return super.duration;
+    return seconds;
+  }
+}
 
 class YoutubePlayback extends PlaybackAdapter {
   YoutubePlayback(this.showPlayer, this.fade);
@@ -28,7 +42,7 @@ class YoutubePlayback extends PlaybackAdapter {
   @override
   Future<void> connect() async {
     if (controller != null) return;
-    final player = controller = youtube.YoutubePlayerController(
+    final player = controller = _YoutubeController(
       params: const youtube.YoutubePlayerParams(
         showFullscreenButton: false,
         enableKeyboard: false,
