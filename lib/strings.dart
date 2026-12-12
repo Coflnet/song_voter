@@ -141,6 +141,8 @@ const _german = <String, String>{
   "Could not connect to the party. Please retry.":
       "Die Verbindung zur Party ist fehlgeschlagen. Bitte versuche es erneut.",
   "YouTube cannot play this video here. Retry or skip it.": "YouTube kann dieses Video hier nicht abspielen. Versuche es erneut oder überspringe es.",
+  "YouTube stopped. Retry to continue where you left off.": "YouTube wurde unterbrochen. Versuche es erneut, um an derselben Stelle weiterzuhören.",
+  "Spotify needs permission to play. Approve SongVoter in Spotify or host with YouTube.": "Spotify braucht deine Erlaubnis. Erlaube SongVoter die Wiedergabe in Spotify oder starte die Party mit YouTube.",
   "Spotify disconnected. Reconnect and retry this song.": "Die Spotify-Verbindung wurde getrennt. Verbinde Spotify erneut und starte den Song noch einmal.",
   "Spotify is not connected to SongVoter yet. You can host with YouTube.": "Spotify ist noch nicht mit SongVoter verbunden. Du kannst YouTube nutzen.",
   "Install Spotify and sign in on this device, then try again.":

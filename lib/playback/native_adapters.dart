@@ -30,6 +30,7 @@ class YoutubePlayback extends PlaybackAdapter {
   youtube.YoutubePlayerController? controller;
   final _events = StreamController<PlaybackEvent>.broadcast();
   String? _expected;
+  Duration _position = Duration.zero;
   int? _volume;
   int? _lastVolume;
   bool _adjusting = false;
@@ -57,7 +58,9 @@ class YoutubePlayback extends PlaybackAdapter {
         _events.add(
           PlaybackEvent(
             id,
-            error: 'YouTube cannot play this video here. Retry or skip it.',
+            error: canResumeAfterError
+                ? 'YouTube stopped. Retry to continue where you left off.'
+                : 'YouTube cannot play this video here. Retry or skip it.',
           ),
         );
       } else if (value.metaData.videoId == id &&
@@ -75,12 +78,13 @@ class YoutubePlayback extends PlaybackAdapter {
     Duration position,
   ) async {
     final meta = player.value.metaData;
-    if (_adjusting ||
-        _expected != meta.videoId ||
-        meta.duration <= Duration.zero ||
+    if (_expected != meta.videoId ||
+        player.value.hasError ||
         player.value.playerState != youtube.PlayerState.playing) {
       return;
     }
+    _position = position;
+    if (_adjusting || meta.duration <= Duration.zero) return;
     final window = fadeDuration(fade(), meta.duration) ~/ 2;
     final remaining = meta.duration - position;
     final edge = position < remaining ? position : remaining;
@@ -106,6 +110,18 @@ class YoutubePlayback extends PlaybackAdapter {
     }
   }
 
+  Future<void> _load(youtube.YoutubePlayerController player, String id) {
+    // The iframe plugin retains the previous error through buffering.
+    player.update(
+      error: youtube.YoutubeError.none,
+      playerState: youtube.PlayerState.unStarted,
+    );
+    return player.loadVideoById(
+      videoId: id,
+      startSeconds: _position.inMilliseconds / 1000,
+    );
+  }
+
   @override
   Future<void> play(SongSource source) async {
     await showPlayer();
@@ -113,15 +129,28 @@ class YoutubePlayback extends PlaybackAdapter {
     if (player == null) return;
     _lastVolume = null;
     _expected = source.id;
-    await player.loadVideoById(videoId: source.id);
+    _position = Duration.zero;
+    await _load(player, source.id);
   }
 
   @override
   Future<void> pause() => controller!.pauseVideo();
   @override
+  bool get canResumeAfterError =>
+      controller?.value.error == youtube.YoutubeError.html5Error &&
+      _expected != null &&
+      _position > Duration.zero;
+
+  @override
   Future<void> resume() async {
     await showPlayer();
-    await controller?.playVideo();
+    final player = controller;
+    if (player == null) return;
+    if (canResumeAfterError) {
+      await _load(player, _expected!);
+    } else {
+      await player.playVideo();
+    }
   }
 
   @override
@@ -234,7 +263,12 @@ class SpotifyPlayback extends PlaybackAdapter {
         );
       }
       await SpotifySdk.pause();
-    } on PlatformException {
+    } on PlatformException catch (error) {
+      if (error.code == 'UserNotAuthorizedException') {
+        throw ApiError(
+          'Spotify needs permission to play. Approve SongVoter in Spotify or host with YouTube.',
+        );
+      }
       throw ApiError(
         'Spotify could not connect. Open Spotify, check your Premium account, and try again.',
       );

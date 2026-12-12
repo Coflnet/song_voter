@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:spotify_sdk/spotify_sdk.dart';
 import 'package:song_voter/api.dart';
@@ -17,6 +18,7 @@ class ConfigApi extends SongVoterApi {
 class SpotifyPlatform extends SpotifySdkPlatform {
   final states = StreamController<PlayerState>.broadcast();
   bool installed = true;
+  bool authorized = true;
   String? played;
   @override
   Future<bool> isSpotifyInstalled() async => installed;
@@ -29,7 +31,13 @@ class SpotifyPlatform extends SpotifySdkPlatform {
     String? scope,
     String playerName = 'Spotify SDK',
     String? accessToken,
-  }) async => true;
+  }) async {
+    if (!authorized) {
+      throw PlatformException(code: 'UserNotAuthorizedException');
+    }
+    return true;
+  }
+
   @override
   Stream<PlayerState> subscribePlayerState() => states.stream;
   @override
@@ -112,6 +120,22 @@ void main() {
     await subscription.cancel();
     await adapter.dispose();
   });
+  test(
+    'missing Spotify permission is distinguished from a missing app',
+    () async {
+      platform.authorized = false;
+      await expectLater(
+        SpotifyPlayback.authorize(api),
+        throwsA(
+          isA<ApiError>().having(
+            (e) => e.message,
+            'message',
+            contains('permission'),
+          ),
+        ),
+      );
+    },
+  );
   test('a missing Spotify app gives an actionable setup message', () async {
     platform.installed = false;
     await expectLater(

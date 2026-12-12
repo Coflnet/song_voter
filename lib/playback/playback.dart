@@ -20,6 +20,7 @@ abstract class PlaybackAdapter {
   Future<void> connect();
   Future<void> play(SongSource source);
   Future<void> pause();
+  bool get canResumeAfterError => false;
   Future<void> resume();
   Future<void> stop();
   Future<void> dispose();
@@ -183,6 +184,10 @@ class HostPlayback extends ChangeNotifier {
     return _run(() async {
       if (local) {
         await _playLocal();
+      } else if (active?.canResumeAfterError == true &&
+          _playingVersion == state.party?.version) {
+        await active!.resume();
+        paused = false;
       } else {
         await stop();
         await _play(state.party!);

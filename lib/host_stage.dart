@@ -485,13 +485,14 @@ class _HostStageState extends State<HostStage> with WidgetsBindingObserver {
                   ),
                 ),
               ),
-              if (player.playing)
+              if (player.playing &&
+                  (player.error == null || player.error == HostPlayback.localError))
                 OutlinedButton.icon(
                   onPressed: player.busy ? null : player.togglePause,
                   icon: Icon(player.paused ? Icons.play_arrow : Icons.pause),
                   label: Text(context.tr(player.paused ? 'Resume' : 'Pause')),
                 )
-              else if (party.currentSong != null)
+              else if (party.currentSong != null && player.error == null)
                 OutlinedButton(
                   onPressed: player.busy ? null : player.retry,
                   child: Text(context.tr('Resume this song')),

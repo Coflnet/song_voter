@@ -66,6 +66,8 @@ class FakePlayer extends PlaybackAdapter {
   final String platform;
   final controller = StreamController<PlaybackEvent>.broadcast();
   bool playing = false, fail = false;
+  @override
+  bool canResumeAfterError = false;
   String? source;
   @override
   Stream<PlaybackEvent> get events => controller.stream;
@@ -204,6 +206,33 @@ void main() {
     player.dispose();
     state.dispose();
   });
+  test(
+    'retry resumes an interrupted video only while the same song is current',
+    () async {
+      final state = TestState(), youtube = FakePlayer('youtube');
+      final player = HostPlayback(state, [youtube]);
+      addTearDown(state.dispose);
+      addTearDown(player.dispose);
+      await player.next();
+      youtube
+        ..canResumeAfterError = true
+        ..playing = false
+        ..fail = true;
+      youtube.controller.add(
+        const PlaybackEvent('source1', error: 'Interrupted'),
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(player.error, 'Interrupted');
+      await player.retry();
+      expect(youtube.playing, isTrue);
+      expect(player.error, isNull);
+      expect(state.calls, 1);
+      youtube.fail = false;
+      state.party = party(2, 'youtube');
+      await player.retry();
+      expect(youtube.source, 'source2');
+    },
+  );
   test(
     'skipping from a playback error advances past the failed song',
     () async {
