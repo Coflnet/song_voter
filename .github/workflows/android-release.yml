@@ -26,7 +26,7 @@ jobs:
           umask 077
           printf '%s' "$KEYSTORE" | base64 --decode > /tmp/songvoter-release.jks
           printf 'storeFile=/tmp/songvoter-release.jks\nstorePassword=%s\nkeyPassword=%s\nkeyAlias=songvoter\n' "$PASSWORD" "$PASSWORD" > android/key.properties
-      - run: flutter build apk --release --no-pub
+      - run: flutter build apk --release
       - name: Publish APK
         env:
           GH_TOKEN: ${{ github.token }}
