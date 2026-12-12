@@ -13,6 +13,7 @@ class PartyState extends ChangeNotifier {
   String? listId, error, unavailableVideo;
   List<String> searchWarnings = [];
   bool ready = false, busy = false, searching = false;
+  bool youtubeMode = false, remoteConnected = false;
   Timer? _poll;
   bool _refreshing = false, _disposed = false;
   int _generation = 0;
@@ -142,6 +143,7 @@ class PartyState extends ChangeNotifier {
 
   Future<void> create(String name, List<String> platforms) => perform(() async {
     _generation++;
+    youtubeMode = false;
     party = Party.fromJson(
       await api.request('POST', '/api/party', {
         'name': name,
@@ -235,18 +237,21 @@ class PartyState extends ChangeNotifier {
     int version, {
     bool local = false,
     Set<String> unavailable = const {},
-  }) async {
+  }) => _transition(local ? 'local' : 'next', {
+    'version': version,
+    if (!local && unavailable.isNotEmpty) 'unavailable': unavailable.toList(),
+  });
+
+  Future<Party> reportPlaying(String? songId) => _transition(
+    songId == null ? 'local' : 'now-playing',
+    {'version': party!.version, 'songId': ?songId},
+  );
+
+  Future<Party> _transition(String route, Map<String, dynamic> body) async {
     final generation = ++_generation;
     final updated = Party.fromJson(
-      await api.request(
-        'POST',
-        local ? '/api/party/local' : '/api/party/next',
-        {
-          'version': version,
-          if (!local && unavailable.isNotEmpty)
-            'unavailable': unavailable.toList(),
-        },
-      ) as Map<String, dynamic>,
+      await api.request('POST', '/api/party/$route', body)
+          as Map<String, dynamic>,
     );
     if (generation != _generation) {
       throw ApiError('The party changed. Please retry.', 409);

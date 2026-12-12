@@ -12,12 +12,14 @@ vote without signing in.
 
 ## Host controls
 
-* Choose **Local library** and select MP3, WAV or FLAC files. Tap **Start the
+* Choose **Add local files** on the web or **Local library** on Android and
+  select MP3, WAV or FLAC files. Tap **Start the
   music** or **Next song**. The host keeps the files and filenames on this
   device. Reopening the app or ending the party clears the selection.
 * Open **Local library** again to add, reorder or remove queued tracks. Local
-  tracks play first. **Play party queue** takes the next voted request right
-  away and keeps the remaining local queue. Local playback preserves votes.
+  playback preserves votes. On the web, the local queue stops after the last
+  file. Switch to **YouTube player** to open requests. On Android,
+  **Play party queue** takes the next voted request right away.
 * Use the settings beside **Auto DJ** for a 1–16 second fade. Very short
   tracks get shorter fades. Drag the slider during a mix or tap **Finish mix**.
   Turn Auto DJ off for end-to-end playback without crossfading.
@@ -25,13 +27,32 @@ vote without signing in.
   file. With a clear pulse, nearby tempos match within an 8% speed adjustment
   before returning to normal. Pitch follows speed. Uncertain beats fall back
   to a regular crossfade.
-* Only local files overlap. YouTube uses sequential fades where its player
-  supports volume control. Keep the YouTube player visible.
-* SongVoter skips unavailable uploads for the current host session and tries
+* Only local files overlap. On Android, keep the YouTube player visible.
+  SongVoter skips unavailable uploads for the current host session and tries
   the next queued file or voted song. Votes stay intact. If nothing else can
   play, retry, add another version or open YouTube Music. The official link
   leaves SongVoter and playback depends on YouTube. Return to the party screen
   to continue the queue. Temporary player interruptions still offer Retry.
+
+## Desktop browser
+
+**Open queue** sends a snapshot of up to 30 ranked videos to YouTube.
+The native player chooses when to advance. Reopen the queue to include
+changes. A YouTube Music tab handles single requests or a saved playlist.
+Temporary multi-track queues open in regular YouTube.
+
+[SongVoter Remote](https://songvoter.party/remote/) links a selected player
+tab to a single host document. Click the extension on the playing tab, then
+**Connect player** in the host view. Only the matching SongVoter request is
+reported to the party. Use **Disconnect player** before leaving the host
+screen. Close or pause the separate YouTube tab to stop audio.
+
+The optional **Sync private playlist** control requires a Google web OAuth
+client on the API with the YouTube Data API enabled. Register
+`https://songvoter.party/api/import/youtube/callback`. The host authorizes
+`youtube.force-ssl` separately from read-only imports. The host view updates
+the dedicated playlist when its ranked requests change. YouTube can cache an
+open playlist. **Stop sync** removes the credentials for this party.
 
 ## Develop
 
@@ -42,13 +63,21 @@ flutter pub get --enforce-lockfile
 flutter analyze
 flutter test
 flutter run --dart-define=API_BASE_URL=http://127.0.0.1:4200
-flutter build web --release
+flutter build web --release && sh tool/fingerprint-web.sh
 flutter build apk --debug
 ```
 
 For an Android emulator use `http://10.0.2.2:4200`. Production defaults to
 `https://songvoter.party`; the web app uses its current origin and nginx proxies
 the API. Serve the web build through nginx so `/join/<code>` opens the app.
+
+### Remote checks and packaging
+
+Run `NODE_PATH=../SongVoter/tests/browser/node_modules node --test tool/remote-test.cjs`
+with the backend browser test dependencies installed and Chromium available.
+The test uses isolated player fixtures. The web build needs `zip` and places
+the extension at `build/web/downloads/songvoter-remote.zip`.
+[Store listing and review instructions](tool/remote-listing.md).
 
 ### Private Spotify testing
 

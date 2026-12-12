@@ -9,3 +9,8 @@ for asset in main.dart.js flutter_bootstrap.js site.js landing.css; do
   find build/web -type f \( -name '*.html' -o -name site.js -o -name flutter_bootstrap.js \) \
     -exec sed -i "s|$pattern|$versioned|g" {} +
 done
+
+# Ship exactly the same MV3 package as the Chrome Web Store upload.
+mkdir -p build/web/downloads
+archive="$PWD/build/web/downloads/songvoter-remote.zip"
+(cd extension && zip -q -X -FS "$archive" manifest.json host.js worker.js icon*.png)

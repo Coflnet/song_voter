@@ -93,10 +93,12 @@ class HostPlayback extends ChangeNotifier {
   bool get playing => active != null || mixer.playing;
   bool get canAdvance => pending.isNotEmpty || mixer.mixing || canPlayParty;
   bool get canPlayParty =>
+      adapters.isNotEmpty &&
       state.party?.queue.any(
-        (e) => e.playable && e.votes > 0 && !_unavailable.contains(e.song.id),
-      ) ==
-      true;
+            (e) =>
+                e.playable && e.votes > 0 && !_unavailable.contains(e.song.id),
+          ) ==
+          true;
 
   // The iframe can fail before play() returns. Wait for the active transition.
   void _skipUnavailable() {
@@ -169,7 +171,7 @@ class HostPlayback extends ChangeNotifier {
         await _playLocal();
         return;
       }
-      if (mixer.playing && !canAdvance) {
+      if (adapters.isEmpty || mixer.playing && !canAdvance) {
         await stop();
         return;
       }

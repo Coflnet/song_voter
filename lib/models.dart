@@ -21,6 +21,14 @@ class Song {
           .toList();
   final String id, title;
   final List<SongSource> sources;
+  String? get youtubeId => sources
+      .where(
+        (s) =>
+            s.platform == 'youtube' &&
+            RegExp(r'^[A-Za-z0-9_-]{11}$').hasMatch(s.id),
+      )
+      .firstOrNull
+      ?.id;
   String get artist => sources.firstOrNull?.artist ?? '';
 }
 
@@ -29,9 +37,10 @@ class QueueEntry {
     : song = Song.fromJson(json['song'] as Map<String, dynamic>),
       favourite = json['favourite'] as bool,
       playable = json['playable'] as bool,
-      votes = json['votes'] as int;
+      votes = json['votes'] as int,
+      positive = (json['score'] as num? ?? json['votes'] as int) > 0;
   final Song song;
-  final bool favourite, playable;
+  final bool favourite, playable, positive;
   final int votes;
 }
 
@@ -60,4 +69,12 @@ class Party {
   final List<String> platforms;
   final Song? currentSong, nextSong;
   final List<QueueEntry> queue;
+
+  // Mirror the saved YouTube playlist, including a request still playing
+  // after its last voter leaves.
+  List<String> get youtubeQueue => <String>{
+    ?currentSong?.youtubeId,
+    for (final entry in queue)
+      if (entry.playable && entry.positive) ?entry.song.youtubeId,
+  }.take(30).toList();
 }

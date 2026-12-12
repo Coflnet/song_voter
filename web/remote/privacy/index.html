@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#12101d">
+  <title>SongVoter Remote privacy policy</title>
+  <meta name="description" content="How SongVoter Remote handles the data used to connect your SongVoter party to a YouTube player tab.">
+  <link rel="canonical" href="https://songvoter.party/remote/privacy/">
+  <link rel="alternate" hreflang="en" href="https://songvoter.party/remote/privacy/">
+  <link rel="alternate" hreflang="de" href="https://songvoter.party/de/remote/privacy/">
+  <link rel="alternate" hreflang="x-default" href="https://songvoter.party/remote/privacy/">
+  <link rel="icon" type="image/svg+xml" href="/mark.svg">
+  <link rel="stylesheet" href="/landing.css">
+</head>
+<body>
+  <header class="nav wrap">
+    <a class="brand" href="/" aria-label="SongVoter home"><img src="/mark.svg" alt="" width="30" height="30">songvoter<span class="brand-dot">.</span></a>
+    <nav aria-label="Main navigation">
+      <a class="nav-join" href="/remote/">Remote guide</a>
+      <a class="language" href="/de/remote/privacy/" lang="de" aria-label="Deutsch">DE</a>
+    </nav>
+  </header>
+  <main class="guide remote-guide wrap">
+    <h1>SongVoter Remote privacy policy</h1>
+    <p class="intro">Coflnet GmbH provides SongVoter Remote to let a party host control one YouTube or YouTube Music tab from one SongVoter host tab.</p>
+    <section>
+      <h2>Player access and data sharing</h2>
+      <p>You choose the player tab by clicking the extension there and then selecting <strong>Connect player</strong> in SongVoter. The extension sends the current video ID and whether the connected player is playing or paused to the host tab. When the video ID matches a request, the SongVoter app can send the match to the SongVoter service to show the request as now playing to party participants. Video IDs that do not match a party request stay in the linked browser tabs.</p>
+      <p>The extension’s <code>activeTab</code> and <code>scripting</code> permissions let it access the specific player tab you select. The extension script on SongVoter runs only on <code>https://songvoter.party/app*</code>. The <code>storage</code> permission keeps connection details, including the browser’s internal tab IDs, in browser session storage. You can end the connection from the host view, by closing a connected tab or by removing the extension.</p>
+      <p>The extension does not collect browsing history, cookies, account or profile details, or audio. It does not track unrelated viewing or collect analytics. It runs code packaged with the extension and leaves ads to the official YouTube player.</p>
+    </section>
+    <section>
+      <h2>SongVoter profiles and optional YouTube access</h2>
+      <p>The SongVoter app remembers an anonymous profile on your device so you can keep favourites and participate in parties. Local audio files and filenames stay on the host device.</p>
+      <p>Open queue sends the selected video IDs to YouTube. When you open several videos without saved playlist sync, YouTube can create an unlisted queue visible to anyone with its YouTube link.</p>
+      <p>SongVoter uses YouTube API Services. If you enable private playlist sync as host, SongVoter uses your Google authorization to create a private playlist and send its current set of party-request video IDs to YouTube as the queue changes. SongVoter stores the playlist identifier for the sync and keeps its dedicated Google authorization credentials encrypted on its servers. Read-only access for importing favourites from private YouTube playlists is a separate authorization.</p>
+      <p>Stop playlist sync or disconnect it in SongVoter to remove the sync credentials from SongVoter. The playlist stays in your YouTube account, where you can edit or delete it. You can disconnect read-only access from the import screen and revoke SongVoter’s access in your Google account. <a href="https://security.google.com/settings/security/permissions">Google account permissions</a></p>
+      <p>Playback in the official YouTube tab and use of YouTube features are subject to YouTube’s terms and Google’s privacy policy. <a href="https://www.youtube.com/t/terms">YouTube Terms of Service</a> · <a href="https://policies.google.com/privacy">Google Privacy Policy</a></p>
+    </section>
+    <section>
+      <h2>Limited Use</h2>
+      <p>SongVoter Remote’s use and transfer of information received from Google APIs complies with the Chrome Web Store User Data Policy, including its Limited Use requirements. SongVoter Remote does not sell that information or use it for advertising. <a href="https://developer.chrome.com/docs/webstore/program-policies/limited-use">Chrome Web Store Limited Use policy</a></p>
+    </section>
+    <section>
+      <h2>Contact</h2>
+      <p>For privacy questions or requests about your data, use the contact details for Coflnet GmbH. <a href="https://coflnet.com/imprint">Coflnet imprint and contact</a></p>
+    </section>
+  </main>
+  <footer class="wrap remote-footer">
+    <a class="brand" href="/"><img src="/mark.svg" alt="" width="25" height="25">songvoter.</a>
+    <a href="/remote/">Remote guide</a>
+    <a href="https://coflnet.com/privacy">Coflnet privacy policy</a>
+  </footer>
+</body>
+</html>

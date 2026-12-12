@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="440" height="280" viewBox="0 0 440 280">
+  <rect width="440" height="280" fill="#171326"/>
+  <g transform="translate(388 129) rotate(-17)">
+    <circle r="164" fill="#aa8cf9"/>
+    <circle r="138" fill="#120f1c"/>
+    <g fill="none" stroke="#413853" stroke-width="1.5">
+      <circle r="128"/><circle r="120"/><circle r="110"/><circle r="103"/>
+      <circle r="94"/><circle r="86"/><circle r="76"/>
+    </g>
+    <circle r="64" fill="#d4ff71"/>
+    <path d="M-25 -9v18 M0 -25v50 M25 -17v34" stroke="#120f1c" stroke-width="11" stroke-linecap="round"/>
+  </g>
+  <g font-family="DejaVu Sans" font-weight="bold" letter-spacing="-2.5">
+    <text x="21" y="106" fill="white" font-size="35">SongVoter</text>
+    <text x="19" y="152" fill="#d4ff71" font-size="47">Remote</text>
+  </g>
+  <g transform="translate(103 207)">
+    <circle r="24" fill="#d4ff71"/>
+    <path d="M-5 -9L10 0 -5 9Z" fill="#171326"/>
+    <path d="M-50 -7L-61 0 -50 7Z M-62 -7v14 M50 -7L61 0 50 7Z M62 -7v14" fill="white" stroke="white" stroke-width="2.5"/>
+  </g>
+</svg>

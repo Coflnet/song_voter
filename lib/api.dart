@@ -78,7 +78,11 @@ class SongVoterApi {
       await client
           .send(request)
           .timeout(
-            Duration(seconds: path.startsWith('/api/import/') ? 120 : 20),
+            Duration(
+              seconds: path.startsWith('/api/import/') || path.endsWith('/sync')
+                  ? 120
+                  : 20,
+            ),
           ),
     );
     if (response.statusCode >= 400) {

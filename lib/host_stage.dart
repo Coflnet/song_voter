@@ -11,6 +11,7 @@ import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 import 'models.dart';
 import 'party_state.dart';
 import 'strings.dart';
+import 'youtube_host.dart';
 import 'playback/auto_dj.dart';
 import 'playback/playback.dart';
 import 'playback/local_audio.dart';
@@ -104,7 +105,10 @@ class _HostStageState extends State<HostStage> with WidgetsBindingObserver {
     }, () => mixer.enabled ? mixer.fade : Duration.zero);
     player = HostPlayback(
       widget.state,
-      [youtube, if (spotifyTest && !kIsWeb) SpotifyPlayback(widget.state.api)],
+      [
+        if (!kIsWeb) youtube,
+        if (spotifyTest && !kIsWeb) SpotifyPlayback(widget.state.api),
+      ],
       onSkipped: (song) {
         ScaffoldMessenger.of(context)
           ..hideCurrentSnackBar()
@@ -122,6 +126,22 @@ class _HostStageState extends State<HostStage> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     unawaited(_keepAwake(true));
     unawaited(_loadAutoDj());
+  }
+
+  Future<void> _switchPlayer(bool youtubeMode) async {
+    final state = widget.state;
+    if (youtubeMode == state.youtubeMode) return;
+    if (youtubeMode && player.playing && !player.paused) {
+      await player.togglePause();
+      if (!mounted || !player.paused) return;
+    }
+    state.youtubeMode = youtubeMode;
+    if (!youtubeMode &&
+        state.remoteConnected &&
+        state.party?.currentSong != null) {
+      await state.perform(() => state.reportPlaying(null));
+    }
+    state.changed();
   }
 
   Future<void> _keepAwake(bool enable) async {
@@ -202,7 +222,11 @@ class _HostStageState extends State<HostStage> with WidgetsBindingObserver {
           ),
           const SizedBox(height: 12),
           Text(
-            context.tr('Local files crossfade. YouTube fades between videos.'),
+            context.tr(
+              kIsWeb
+                  ? 'Files stay on this device. Auto DJ only mixes your local queue.'
+                  : 'Local files crossfade. YouTube fades between videos.',
+            ),
           ),
           const SizedBox(height: 16),
           FilledButton(
@@ -268,7 +292,9 @@ class _HostStageState extends State<HostStage> with WidgetsBindingObserver {
                       const SizedBox(height: 8),
                       Text(
                         context.tr(
-                          'Files stay on this device for this party. Queued files play before the next guest request.',
+                          kIsWeb
+                              ? 'Files stay on this device. Auto DJ only mixes your local queue.'
+                              : 'Files stay on this device for this party. Queued files play before the next guest request.',
                         ),
                       ),
                       const SizedBox(height: 12),
@@ -443,9 +469,11 @@ class _HostStageState extends State<HostStage> with WidgetsBindingObserver {
         ),
       );
       final local = mixer.current;
-      final title = local?.title ?? party.currentSong?.title;
+      final remote = kIsWeb && widget.state.youtubeMode;
+      final title = local?.title ?? (kIsWeb ? null : party.currentSong?.title);
       final upcoming =
-          player.pending.firstOrNull?.title ?? player.nextSong?.title;
+          player.pending.firstOrNull?.title ??
+          (kIsWeb ? null : player.nextSong?.title);
       final showVideo = player.active == youtube;
       final video = Offstage(
         offstage: !showVideo,
@@ -478,7 +506,7 @@ class _HostStageState extends State<HostStage> with WidgetsBindingObserver {
             Text(
               '${context.tr('Local library')}${mixer.bpm == null ? '' : ' · ${mixer.bpm!.round()} BPM'}',
             )
-          else if (party.currentSong != null)
+          else if (!kIsWeb && party.currentSong != null)
             Text(
               [
                 if (spotifyTest && player.active?.platform == 'spotify')
@@ -502,6 +530,12 @@ class _HostStageState extends State<HostStage> with WidgetsBindingObserver {
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
             )
+          else if (kIsWeb && local == null)
+            Text(
+              context.tr(
+                'Add your MP3s for beat matching and fades. Switch to YouTube for guest requests.',
+              ),
+            )
           else if (startHint(party) != null && local == null)
             Text(context.tr(startHint(party)!)),
           const SizedBox(height: 12),
@@ -509,25 +543,32 @@ class _HostStageState extends State<HostStage> with WidgetsBindingObserver {
             spacing: 8,
             runSpacing: 8,
             children: [
-              FilledButton.icon(
-                onPressed: player.busy || !player.canAdvance
-                    ? null
-                    : () => player.next(),
-                icon: Icon(
-                  title == null
-                      ? Icons.play_arrow_rounded
-                      : Icons.skip_next_rounded,
-                ),
-                label: Text(
-                  context.tr(
-                    mixer.mixing
-                        ? 'Finish mix'
-                        : title == null
-                        ? 'Start the music'
-                        : 'Next song',
+              if (kIsWeb && !player.canAdvance && !player.playing)
+                FilledButton.icon(
+                  onPressed: picking ? null : _pickFiles,
+                  icon: const Icon(Icons.add),
+                  label: Text(context.tr('Add local files')),
+                )
+              else
+                FilledButton.icon(
+                  onPressed: player.busy || !player.canAdvance
+                      ? null
+                      : () => player.next(),
+                  icon: Icon(
+                    title == null
+                        ? Icons.play_arrow_rounded
+                        : Icons.skip_next_rounded,
+                  ),
+                  label: Text(
+                    context.tr(
+                      mixer.mixing
+                          ? 'Finish mix'
+                          : title == null
+                          ? 'Start the music'
+                          : 'Next song',
+                    ),
                   ),
                 ),
-              ),
               if (player.playing &&
                   (player.error == null ||
                       player.error == HostPlayback.localError))
@@ -536,7 +577,9 @@ class _HostStageState extends State<HostStage> with WidgetsBindingObserver {
                   icon: Icon(player.paused ? Icons.play_arrow : Icons.pause),
                   label: Text(context.tr(player.paused ? 'Resume' : 'Pause')),
                 )
-              else if (party.currentSong != null && player.error == null)
+              else if (!kIsWeb &&
+                  party.currentSong != null &&
+                  player.error == null)
                 OutlinedButton(
                   onPressed: player.busy ? null : player.retry,
                   child: Text(context.tr('Resume this song')),
@@ -568,15 +611,16 @@ class _HostStageState extends State<HostStage> with WidgetsBindingObserver {
             runSpacing: 4,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              TextButton.icon(
-                onPressed: picking
-                    ? null
-                    : player.library.isEmpty
-                    ? _pickFiles
-                    : _library,
-                icon: const Icon(Icons.library_music_outlined),
-                label: Text(context.tr('Local library')),
-              ),
+              if (!kIsWeb || player.library.isNotEmpty)
+                TextButton.icon(
+                  onPressed: picking
+                      ? null
+                      : player.library.isEmpty
+                      ? _pickFiles
+                      : _library,
+                  icon: const Icon(Icons.library_music_outlined),
+                  label: Text(context.tr('Local library')),
+                ),
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -634,10 +678,41 @@ class _HostStageState extends State<HostStage> with WidgetsBindingObserver {
           child: LayoutBuilder(
             builder: (context, constraints) {
               final wide = constraints.maxWidth >= 740;
-              final stacked = constraints.maxWidth < 355;
+              final stacked = constraints.maxWidth < (kIsWeb ? 500 : 355);
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  if (kIsWeb) ...[
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        children: [
+                          for (final external in [false, true])
+                            ChoiceChip(
+                              selected: remote == external,
+                              showCheckmark: false,
+                              avatar: Icon(
+                                external
+                                    ? Icons.smart_display_outlined
+                                    : Icons.library_music_outlined,
+                                size: 18,
+                              ),
+                              label: Text(
+                                context.tr(
+                                  external ? 'YouTube player' : 'Local MP3s',
+                                ),
+                              ),
+                              onSelected: player.busy || picking
+                                  ? null
+                                  : (_) => _switchPlayer(external),
+                            ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
                   if (!wide) video,
                   if (!wide && showVideo) const SizedBox(height: 12),
                   Row(
@@ -645,11 +720,24 @@ class _HostStageState extends State<HostStage> with WidgetsBindingObserver {
                     children: [
                       if (wide) video,
                       if (wide && showVideo) const SizedBox(width: 16),
-                      Expanded(flex: 4, child: details),
+                      Expanded(
+                        flex: 4,
+                        child: remote
+                            ? YoutubeHost(
+                                state: widget.state,
+                                hasFiles: player.library.isNotEmpty,
+                              )
+                            : kIsWeb
+                            ? Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [details, controls],
+                              )
+                            : details,
+                      ),
                       if (!stacked) ...[const SizedBox(width: 12), qr],
                     ],
                   ),
-                  controls,
+                  if (!kIsWeb) controls,
                   if (stacked) Center(child: qr),
                 ],
               );

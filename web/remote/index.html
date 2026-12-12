@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#12101d">
+  <title>SongVoter Remote for YouTube and YouTube Music</title>
+  <meta name="description" content="Connect a YouTube or YouTube Music tab to your SongVoter party. Download SongVoter Remote for desktop Chromium browsers.">
+  <link rel="canonical" href="https://songvoter.party/remote/">
+  <link rel="alternate" hreflang="en" href="https://songvoter.party/remote/">
+  <link rel="alternate" hreflang="de" href="https://songvoter.party/de/remote/">
+  <link rel="alternate" hreflang="x-default" href="https://songvoter.party/remote/">
+  <link rel="icon" type="image/svg+xml" href="/mark.svg">
+  <link rel="stylesheet" href="/landing.css">
+</head>
+<body>
+  <header class="nav wrap">
+    <a class="brand" href="/" aria-label="SongVoter home"><img src="/mark.svg" alt="" width="30" height="30">songvoter<span class="brand-dot">.</span></a>
+    <nav aria-label="Main navigation">
+      <a class="how-link" href="/how-it-works/">How it works</a>
+      <a class="nav-join" href="/app?lang=en">Open app <span aria-hidden="true">↗</span></a>
+      <a class="language" href="/de/remote/" lang="de" aria-label="Deutsch">DE</a>
+    </nav>
+  </header>
+  <main class="guide remote-guide wrap">
+    <h1>SongVoter Remote</h1>
+    <p class="intro">Control your YouTube or YouTube Music tab from the SongVoter host screen. See what guests voted for and choose what plays next.</p>
+    <p>For hosts using Chrome, Edge or another Chromium browser on a computer. Guests join by QR code as usual.</p>
+    <p class="remote-disclosure">After you connect a player tab, the extension shares its current video ID and playback state with the host tab. Only a video that matches a party request can be shown to the party as now playing. <a href="/remote/privacy/">Extension privacy policy</a></p>
+    <div class="hero-actions">
+      <a class="button primary" href="/downloads/songvoter-remote.zip" download>Download extension ZIP <span aria-hidden="true">↓</span></a>
+    </div>
+    <p class="fine-print">Install manually while the Chrome Web Store listing is unavailable.</p>
+
+    <div class="remote-steps">
+      <section>
+        <h2>Install the extension</h2>
+        <ol>
+          <li>Extract the downloaded ZIP to a folder.</li>
+          <li>In Chrome, enter <code>chrome://extensions</code> in the address bar. In Edge, use <code>edge://extensions</code>.</li>
+          <li>Turn on <strong>Developer mode</strong> and click <strong>Load unpacked</strong>. Select the extracted folder containing <code>manifest.json</code>.</li>
+        </ol>
+      </section>
+      <section>
+        <h2>Connect your player</h2>
+        <ol>
+          <li><a href="/app?lang=en">Open SongVoter</a>, choose <strong>Host a party</strong>, then select the YouTube player mode.</li>
+          <li>Open <a href="https://www.youtube.com/">YouTube</a> or <a href="https://music.youtube.com/">YouTube Music</a> in another tab and start a track. Click <strong>SongVoter Remote</strong> in your browser’s Extensions menu while viewing that tab.</li>
+          <li>Return to the host tab and click <strong>Connect player</strong>.</li>
+        </ol>
+      </section>
+    </div>
+
+    <section>
+      <h2>Play from the host screen</h2>
+      <p>With or without Remote, <strong>Open queue</strong> opens up to 30 requests in YouTube. Reopen it for a fresh selection after people join, leave or vote. YouTube opens multi-song queues as unlisted lists. Anyone with the YouTube link can view them. YouTube Music can open single requests and saved playlists.</p>
+      <p>Click Previous, Play/Pause or Next to control the linked player, or click a voted request to play it. The official YouTube tab handles playback and applies its usual availability and licensing rules.</p>
+      <p>If the player disconnects, open its tab, click the extension again, then reconnect from SongVoter.</p>
+    </section>
+    <section>
+      <h2>Sync a private YouTube playlist</h2>
+      <p>Where playlist sync is available, the host can optionally sign in with Google to create a private YouTube playlist from the party queue. SongVoter updates it while you host as guests join, leave and vote. The playlist stays in your YouTube account after you stop syncing. The open player may take time to pick up changes.</p>
+      <p>You can also import favourites from a private YouTube playlist using separate read-only access.</p>
+    </section>
+  </main>
+  <footer class="wrap remote-footer">
+    <a class="brand" href="/"><img src="/mark.svg" alt="" width="25" height="25">songvoter.</a>
+    <a href="https://coflnet.com/imprint">Imprint</a>
+    <a href="/remote/privacy/">Extension privacy</a>
+  </footer>
+</body>
+</html>

@@ -14,6 +14,7 @@ import 'models.dart';
 import 'party_state.dart';
 import 'strings.dart';
 import 'playback/native_adapters.dart';
+import 'youtube_host.dart';
 
 const ink = Color(0xff12101d);
 const surface = Color(0xff211d30);
@@ -134,7 +135,9 @@ class _PartyHomeState extends State<PartyHome> {
         'receipt': uri.queryParameters['receipt'],
       });
       await state.api.storage.delete(key: 'musicImport');
+      if (pending['playlist'] == true) state.youtubeMode = true;
     });
+    if (pending['playlist'] == true) return;
     if (mounted) await showImport(provider!, autoConnect: false);
   }
 
@@ -274,7 +277,16 @@ class _PartyHomeState extends State<PartyHome> {
                         : null,
                   ),
                 ),
-                if (!spotify)
+                if (kIsWeb)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.library_music_outlined),
+                    title: Text(context.tr('Local MP3s')),
+                    subtitle: Text(
+                      context.tr('Mix files here or open requests in YouTube.'),
+                    ),
+                  )
+                else if (!spotify)
                   ListTile(
                     contentPadding: EdgeInsets.zero,
                     leading: Icon(Icons.smart_display_outlined),
@@ -293,10 +305,13 @@ class _PartyHomeState extends State<PartyHome> {
                       ),
                     ),
                   ),
-                Text(
-                  context.tr('You can also play music files from this device.'),
-                  style: const TextStyle(color: muted),
-                ),
+                if (!kIsWeb)
+                  Text(
+                    context.tr(
+                      'You can also play music files from this device.',
+                    ),
+                    style: const TextStyle(color: muted),
+                  ),
                 const SizedBox(height: 8),
                 Text(
                   context.tr(
@@ -351,7 +366,9 @@ class _PartyHomeState extends State<PartyHome> {
         content: Text(
           state.isOwner
               ? context.tr(
-                  'Playback stops and the invite closes. Everyone keeps their favourites.',
+                  state.youtubeMode
+                      ? 'The invite closes and sync ends. YouTube keeps playing in its own tab.'
+                      : 'Playback stops and the invite closes. Everyone keeps their favourites.',
                 )
               : context.tr('Your favourites stay saved for the next party.'),
         ),
@@ -423,6 +440,11 @@ class _PartyHomeState extends State<PartyHome> {
     builder: (context, _) {
       final party = state.party;
       final hosting = canHost && state.isOwner;
+      final queue = hosting && state.youtubeMode
+          ? party!.queue
+                .where((entry) => entry.positive && entry.playable)
+                .toList()
+          : party?.queue ?? const <QueueEntry>[];
       return Scaffold(
         appBar: AppBar(
           backgroundColor: ink,
@@ -835,17 +857,17 @@ class _PartyHomeState extends State<PartyHome> {
                                   ),
                                 const SizedBox(height: 18),
                                 if (party != null && tab == 0) ...[
-                                  if (party.queue.isEmpty)
+                                  if (queue.isEmpty)
                                     empty(
                                       context.tr('The dance floor is yours.'),
                                       context.tr(
                                         'Add the first song and get everyone moving.',
                                       ),
                                     ),
-                                  for (var i = 0; i < party.queue.length; i++)
+                                  for (var i = 0; i < queue.length; i++)
                                     songRow(
-                                      party.queue[i].song,
-                                      entry: party.queue[i],
+                                      queue[i].song,
+                                      entry: queue[i],
                                       position: i + 1,
                                     ),
                                 ] else ...[
@@ -995,7 +1017,17 @@ class _PartyHomeState extends State<PartyHome> {
             horizontal: 14,
             vertical: 6,
           ),
-          leading: position != null
+          leading:
+              position != null &&
+                  state.isOwner &&
+                  state.youtubeMode &&
+                  song.youtubeId != null
+              ? IconButton(
+                  tooltip: context.tr('Play request'),
+                  onPressed: () => openYoutube(state, [song.youtubeId!]),
+                  icon: const Icon(Icons.play_circle_outline, color: lime),
+                )
+              : position != null
               ? SizedBox(
                   width: 28,
                   child: Text(

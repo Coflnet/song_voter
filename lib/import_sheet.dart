@@ -9,6 +9,41 @@ import 'api.dart';
 import 'party_state.dart';
 import 'strings.dart';
 
+Future<void> authorizeMusic(
+  SongVoterApi api,
+  String provider,
+  String language, {
+  bool playlist = false,
+}) async {
+  final random = Random.secure();
+  final proof = List.generate(
+    32,
+    (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+  ).join();
+  final response = await api.request('POST', '/api/import/$provider/connect', {
+    'proof': proof,
+    'native': !kIsWeb,
+    'language': language,
+    if (playlist) 'playlist': true,
+  }) as Map<String, dynamic>;
+  await api.storage.write(
+    key: 'musicImport',
+    value: jsonEncode({
+      'provider': provider,
+      if (playlist) 'playlist': true,
+      'state': response['state'],
+      'proof': proof,
+    }),
+  );
+  if (!await launchUrl(
+    Uri.parse(response['url'] as String),
+    mode: LaunchMode.externalApplication,
+    webOnlyWindowName: '_self',
+  )) {
+    throw ApiError('Could not open the music service. Please try again.');
+  }
+}
+
 class ImportSheet extends StatefulWidget {
   const ImportSheet({
     super.key,
@@ -84,32 +119,7 @@ class _ImportSheetState extends State<ImportSheet> {
 
   Future<void> authorize() async {
     if (!mounted) return;
-    final language = context.german ? 'de' : 'en';
-    final random = Random.secure();
-    final proof = List.generate(
-      32,
-      (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
-    ).join();
-    final response = await api.request(
-      'POST',
-      '/api/import/$provider/connect',
-      {'proof': proof, 'native': !kIsWeb, 'language': language},
-    ) as Map<String, dynamic>;
-    await api.storage.write(
-      key: 'musicImport',
-      value: jsonEncode({
-        'provider': provider,
-        'state': response['state'],
-        'proof': proof,
-      }),
-    );
-    if (!await launchUrl(
-      Uri.parse(response['url'] as String),
-      mode: LaunchMode.externalApplication,
-      webOnlyWindowName: '_self',
-    )) {
-      throw ApiError('Could not open the music service. Please try again.');
-    }
+    await authorizeMusic(api, provider, context.german ? 'de' : 'en');
   }
 
   Future<void> import({String? id, String? url}) => run(() async {

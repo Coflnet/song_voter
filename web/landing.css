@@ -175,3 +175,15 @@ footer .brand{margin-right:auto}
 .comparison-scroll:focus-visible{outline:2px solid #d4ff71;outline-offset:4px}
 
 .hero h1,.guide h1{overflow-wrap:anywhere}
+
+.remote-guide a:not(.button),.remote-link{color:#d4ff71;text-decoration:underline;text-underline-offset:3px}
+.remote-guide code{overflow-wrap:anywhere}
+.remote-disclosure,.remote-steps section{padding:20px 24px;border:1px solid #494255;border-radius:16px;background:#211b2e}
+.remote-disclosure{line-height:1.75;color:#bdb3ce}
+.remote-steps{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:32px}
+.remote-steps section{margin:0}
+.remote-steps h2{margin-top:0}
+.remote-steps ol{padding-left:22px;margin-bottom:0;color:#bdb3ce;line-height:1.7}
+.remote-steps li+li{margin-top:10px}
+.remote-footer .brand{margin-right:auto}
+@media(max-width:720px){.remote-steps{grid-template-columns:1fr}}
