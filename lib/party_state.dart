@@ -10,7 +10,7 @@ class PartyState extends ChangeNotifier {
   final SongVoterApi api;
   Party? party;
   List<Song> favourites = [], results = [];
-  String? listId, error;
+  String? listId, error, unavailableVideo;
   List<String> searchWarnings = [];
   bool ready = false, busy = false, searching = false;
   Timer? _poll;
@@ -154,6 +154,7 @@ class PartyState extends ChangeNotifier {
     if (searching) return;
     final trimmed = term.trim();
     results = [];
+    unavailableVideo = null;
     error = null;
     if (trimmed.length < 2) {
       searchWarnings = ['Enter at least two characters to search.'];
@@ -180,9 +181,21 @@ class PartyState extends ChangeNotifier {
         ];
       }
     } catch (e) {
-      error = e is ApiError
-          ? e.message
-          : 'Search is unavailable. Please retry.';
+      if (e is ApiError &&
+          e.message == 'This song is unavailable for playback.') {
+        final uri = Uri.tryParse(trimmed);
+        final id = uri?.queryParameters['v'] ?? uri?.pathSegments.lastOrNull;
+        if (id != null && RegExp(r'^[A-Za-z0-9_-]{11}$').hasMatch(id)) {
+          unavailableVideo = id;
+        }
+        searchWarnings = [
+          'YouTube can’t play this video here. Search for another version.',
+        ];
+      } else {
+        error = e is ApiError
+            ? e.message
+            : 'Search is unavailable. Please retry.';
+      }
     } finally {
       searching = false;
       changed();
@@ -218,13 +231,21 @@ class PartyState extends ChangeNotifier {
     );
   });
 
-  Future<Party> advance(int version, {bool local = false}) async {
+  Future<Party> advance(
+    int version, {
+    bool local = false,
+    Set<String> unavailable = const {},
+  }) async {
     final generation = ++_generation;
     final updated = Party.fromJson(
       await api.request(
         'POST',
         local ? '/api/party/local' : '/api/party/next',
-        {'version': version},
+        {
+          'version': version,
+          if (!local && unavailable.isNotEmpty)
+            'unavailable': unavailable.toList(),
+        },
       ) as Map<String, dynamic>,
     );
     if (generation != _generation) {

@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 
@@ -47,6 +48,37 @@ String mixStatusText({required bool german, required MixStatus status}) {
 String upNextText({required bool german, required String title}) =>
     german ? 'Als Nächstes: $title' : 'Up next: $title';
 
+class YouTubeMusicButton extends StatelessWidget {
+  const YouTubeMusicButton(this.videoId, {super.key});
+  final String videoId;
+
+  @override
+  Widget build(BuildContext context) => TextButton.icon(
+    icon: const Icon(Icons.open_in_new),
+    label: Text(context.tr('Open YouTube Music')),
+    onPressed: () async {
+      final url = Uri.https('music.youtube.com', '/watch', {'v': videoId});
+      try {
+        if (await launchUrl(url, mode: LaunchMode.externalApplication)) return;
+      } catch (_) {
+        // The device may have no handler for external links.
+      }
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(context.tr('Could not open YouTube Music.')),
+            action: SnackBarAction(
+              label: context.tr('Copy link'),
+              onPressed: () =>
+                  Clipboard.setData(ClipboardData(text: url.toString())),
+            ),
+          ),
+        );
+      }
+    },
+  );
+}
+
 class HostStage extends StatefulWidget {
   const HostStage({super.key, required this.state});
   final PartyState state;
@@ -70,10 +102,23 @@ class _HostStageState extends State<HostStage> with WidgetsBindingObserver {
         await Scrollable.ensureVisible(target, alignment: 0.1);
       }
     }, () => mixer.enabled ? mixer.fade : Duration.zero);
-    player = HostPlayback(widget.state, [
-      youtube,
-      if (!kIsWeb) SpotifyPlayback(widget.state.api),
-    ]);
+    player = HostPlayback(
+      widget.state,
+      [youtube, if (spotifyTest && !kIsWeb) SpotifyPlayback(widget.state.api)],
+      onSkipped: (song) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text(
+                context.german
+                    ? 'Hier nicht verfügbar. „${song.title}“ übersprungen.'
+                    : 'Unavailable here. Skipped “${song.title}”.',
+              ),
+            ),
+          );
+      },
+    );
     WidgetsBinding.instance.addObserver(this);
     unawaited(_keepAwake(true));
     unawaited(_loadAutoDj());
@@ -157,9 +202,7 @@ class _HostStageState extends State<HostStage> with WidgetsBindingObserver {
           ),
           const SizedBox(height: 12),
           Text(
-            context.tr(
-              'Local files crossfade. YouTube fades between videos. Spotify switches without mixing.',
-            ),
+            context.tr('Local files crossfade. YouTube fades between videos.'),
           ),
           const SizedBox(height: 16),
           FilledButton(
@@ -242,7 +285,7 @@ class _HostStageState extends State<HostStage> with WidgetsBindingObserver {
                             label: Text(context.tr('Add files')),
                           ),
                           if (widget.state.isOwner &&
-                              canSkip(widget.state.party!) &&
+                              player.canPlayParty &&
                               !mixer.mixing)
                             OutlinedButton(
                               onPressed: player.busy
@@ -402,7 +445,7 @@ class _HostStageState extends State<HostStage> with WidgetsBindingObserver {
       final local = mixer.current;
       final title = local?.title ?? party.currentSong?.title;
       final upcoming =
-          player.pending.firstOrNull?.title ?? party.nextSong?.title;
+          player.pending.firstOrNull?.title ?? player.nextSong?.title;
       final showVideo = player.active == youtube;
       final video = Offstage(
         offstage: !showVideo,
@@ -438,7 +481,7 @@ class _HostStageState extends State<HostStage> with WidgetsBindingObserver {
           else if (party.currentSong != null)
             Text(
               [
-                if (player.active?.platform == 'spotify')
+                if (spotifyTest && player.active?.platform == 'spotify')
                   context.tr('Playing on Spotify'),
                 if (party.currentSong!.artist.isNotEmpty)
                   party.currentSong!.artist,
@@ -486,7 +529,8 @@ class _HostStageState extends State<HostStage> with WidgetsBindingObserver {
                 ),
               ),
               if (player.playing &&
-                  (player.error == null || player.error == HostPlayback.localError))
+                  (player.error == null ||
+                      player.error == HostPlayback.localError))
                 OutlinedButton.icon(
                   onPressed: player.busy ? null : player.togglePause,
                   icon: Icon(player.paused ? Icons.play_arrow : Icons.pause),
@@ -568,12 +612,15 @@ class _HostStageState extends State<HostStage> with WidgetsBindingObserver {
                   onPressed: player.busy ? null : player.retry,
                   child: Text(context.tr('Retry this song')),
                 ),
-                TextButton(
-                  onPressed: player.busy || !player.canAdvance
-                      ? null
-                      : player.skipFailed,
-                  child: Text(context.tr('Skip song')),
-                ),
+                if (player.blockedVideo case final id?)
+                  YouTubeMusicButton(id)
+                else
+                  TextButton(
+                    onPressed: player.busy || !player.canAdvance
+                        ? null
+                        : player.skipFailed,
+                    child: Text(context.tr('Skip song')),
+                  ),
               ],
             ),
           ],

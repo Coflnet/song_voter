@@ -10,6 +10,9 @@ import '../models.dart';
 import 'auto_dj.dart';
 import 'playback.dart';
 
+// Private test builds must also target a separately enabled test API.
+const spotifyTest = bool.fromEnvironment('SPOTIFY_TEST');
+
 class _YoutubeController extends youtube.YoutubePlayerController {
   _YoutubeController({required super.params});
 
@@ -55,6 +58,12 @@ class YoutubePlayback extends PlaybackAdapter {
       final id = _expected;
       if (id == null) return;
       if (value.hasError) {
+        if (const {100, 101, 105, 150, 152}.contains(value.error.code)) {
+          // The iframe repeats its error during state changes. Skip only once.
+          _expected = null;
+          _events.add(PlaybackEvent(id, unavailable: true));
+          return;
+        }
         _events.add(
           PlaybackEvent(
             id,

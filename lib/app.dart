@@ -117,7 +117,9 @@ class _PartyHomeState extends State<PartyHome> {
       state.changed();
     }
     final provider = uri.queryParameters['import'];
-    if (!['youtube', 'spotify'].contains(provider)) return;
+    if (provider != 'youtube' && !(spotifyTest && provider == 'spotify')) {
+      return;
+    }
     final saved = await state.api.storage.read(key: 'musicImport');
     if (saved == null) return;
     final pending = jsonDecode(saved) as Map<String, dynamic>;
@@ -210,11 +212,12 @@ class _PartyHomeState extends State<PartyHome> {
               icon: const Icon(Icons.smart_display_outlined),
               label: const Text('YouTube'),
             ),
-            OutlinedButton.icon(
-              onPressed: state.busy ? null : () => showImport('spotify'),
-              icon: const Icon(Icons.music_note),
-              label: const Text('Spotify'),
-            ),
+            if (spotifyTest)
+              OutlinedButton.icon(
+                onPressed: state.busy ? null : () => showImport('spotify'),
+                icon: const Icon(Icons.music_note),
+                label: const Text('Spotify'),
+              ),
           ],
         ),
         if (!hosting)
@@ -271,18 +274,19 @@ class _PartyHomeState extends State<PartyHome> {
                         : null,
                   ),
                 ),
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: Icon(Icons.smart_display_outlined),
-                  title: Text('YouTube'),
-                  subtitle: Text(context.tr('Play videos on this device')),
-                ),
-                if (!kIsWeb)
+                if (!spotify)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(Icons.smart_display_outlined),
+                    title: Text('YouTube'),
+                    subtitle: Text(context.tr('Play videos on this device')),
+                  ),
+                if (spotifyTest && !kIsWeb)
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     value: spotify,
                     onChanged: (value) => update(() => spotify = value),
-                    title: Text(context.tr('Add Spotify')),
+                    title: Text(context.tr('Test Spotify instead')),
                     subtitle: Text(
                       context.tr(
                         'Uses the Spotify app and your Premium account',
@@ -324,7 +328,7 @@ class _PartyHomeState extends State<PartyHome> {
         await state.perform(() => SpotifyPlayback.authorize(state.api));
         if (state.error != null) return;
       }
-      await state.create(result.$1, ['youtube', if (result.$2) 'spotify']);
+      await state.create(result.$1, [result.$2 ? 'spotify' : 'youtube']);
       if (state.party != null) hostDraft = null;
     }
   }
@@ -368,21 +372,50 @@ class _PartyHomeState extends State<PartyHome> {
     if (yes == true) await state.leave();
   }
 
-  Future<void> showAccountInfo() => showDialog<void>(
-    context: context,
-    builder: (context) => AlertDialog(
-      title: Text(context.tr('Your device profile')),
-      content: Text(
-        context.tr('Your favourites stay on this device. No sign-in needed.'),
-      ),
-      actions: [
-        FilledButton(
-          onPressed: () => Navigator.pop(context),
-          child: Text(context.tr('Close')),
+  Future<void> showAccountInfo() async {
+    final status = state.api.request('GET', '/api/import/spotify/lists');
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(context.tr('Your device profile')),
+        content: Text(
+          context.tr(
+            'SongVoter saves favourites on the server for this device profile. Joining a party adds them to its queue.',
+          ),
         ),
-      ],
-    ),
-  );
+        actions: [
+          FutureBuilder(
+            future: status,
+            builder: (context, result) {
+              if (result.data?['connected'] != true) {
+                return const SizedBox.shrink();
+              }
+              return TextButton(
+                onPressed: () async {
+                  Navigator.pop(context);
+                  await state.perform(
+                    () => state.api.request('DELETE', '/api/import/spotify'),
+                  );
+                  if (mounted && state.error == null) {
+                    ScaffoldMessenger.of(this.context).showSnackBar(
+                      SnackBar(
+                        content: Text(this.context.tr('Spotify disconnected.')),
+                      ),
+                    );
+                  }
+                },
+                child: Text(context.tr('Disconnect Spotify')),
+              );
+            },
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(context.tr('Close')),
+          ),
+        ],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -423,10 +456,8 @@ class _PartyHomeState extends State<PartyHome> {
             Padding(
               padding: const EdgeInsets.only(right: 8),
               child: IconButton(
-                tooltip: context.tr(
-                  'Your favourites stay on this device. No sign-in needed.',
-                ),
-                onPressed: showAccountInfo,
+                tooltip: context.tr('Your device profile'),
+                onPressed: state.ready && !state.busy ? showAccountInfo : null,
                 icon: const Icon(Icons.account_circle_outlined, color: muted),
               ),
             ),
@@ -699,7 +730,11 @@ class _PartyHomeState extends State<PartyHome> {
                                     labelText: context.tr(
                                       'Find a song or paste a link',
                                     ),
-                                    hintText: context.tr('YouTube or Spotify'),
+                                    hintText: context.tr(
+                                      spotifyTest
+                                          ? 'YouTube or Spotify'
+                                          : 'YouTube or YouTube Music',
+                                    ),
                                     prefixIcon: const Icon(Icons.search),
                                     suffixIcon: IconButton(
                                       tooltip: context.tr('Search songs'),
@@ -725,6 +760,11 @@ class _PartyHomeState extends State<PartyHome> {
                                       context.tr(warning),
                                       style: const TextStyle(color: muted),
                                     ),
+                                  ),
+                                if (state.unavailableVideo case final video?)
+                                  Align(
+                                    alignment: Alignment.centerLeft,
+                                    child: YouTubeMusicButton(video),
                                   ),
                                 if (state.results.isNotEmpty) ...[
                                   const SizedBox(height: 22),

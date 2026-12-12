@@ -2,15 +2,13 @@
 
 Scan the host's QR, add a song, and heart your favourites. A guest profile is
 created automatically and saved on the device. No email, password, or account
-screen is required. YouTube and Spotify links share one party queue.
+screen is required. The server stores favourites for this device profile.
 
 Host on Android or open [the web app](https://songvoter.party/app) for local
 files and YouTube. Keep the player and QR screen open on the speaker device.
-YouTube uses its visible IFrame player. On mobile, Spotify uses the installed
-Spotify app through App Remote. Guests need neither SDK nor
-provider account to join, search or vote. Importing private lists requires the
-chosen music account’s read-only authorization. Spotify hosts need an eligible Premium account and must grant
-Spotify's requested authorization.
+Guests can request songs with a YouTube or YouTube Music link. Only private
+playlists require a connected Google account. Guests can join, search and
+vote without signing in.
 
 ## Host controls
 
@@ -28,7 +26,12 @@ Spotify's requested authorization.
   before returning to normal. Pitch follows speed. Uncertain beats fall back
   to a regular crossfade.
 * Only local files overlap. YouTube uses sequential fades where its player
-  supports volume control. Spotify switches without mixing or tempo changes.
+  supports volume control. Keep the YouTube player visible.
+* SongVoter skips unavailable uploads for the current host session and tries
+  the next queued file or voted song. Votes stay intact. If nothing else can
+  play, retry, add another version or open YouTube Music. The official link
+  leaves SongVoter and playback depends on YouTube. Return to the party screen
+  to continue the queue. Temporary player interruptions still offer Retry.
 
 ## Develop
 
@@ -47,11 +50,24 @@ For an Android emulator use `http://10.0.2.2:4200`. Production defaults to
 `https://songvoter.party`; the web app uses its current origin and nginx proxies
 the API. Serve the web build through nginx so `/join/<code>` opens the app.
 
+### Private Spotify testing
+
+The public client and API disable Spotify. A previously connected profile can
+still use **Your device profile** to disconnect. For private Android tests, set
+`spotify__enabled=true` on an isolated API with its own Spotify configuration.
+Run the client with `--dart-define=SPOTIFY_TEST=true` and
+`--dart-define=API_BASE_URL=<private API origin>`. Select **Test Spotify instead**
+to use App Remote with a signed-in Premium account.
+
 Configure the Spotify developer app with package/bundle ID
 `com.coflnet.songvoter`, your signing certificate's SHA-1, and redirect URI
 `com.coflnet.songvoter://spotify-callback`. The public client ID comes from
 `/api/config`; no client secret is included in the app. Register each testing
-account with Spotify when the provider app is in development mode.
+account with Spotify when the provider app is in development mode. Check
+the installed APK with `apksigner verify --print-certs`. The current release
+SHA-1 is `4B:41:F7:9B:3D:F9:60:51:B7:73:27:A0:3F:B1:00:6E:46:54:93:C8`.
+
+### Android releases
 
 A release requires `android/key.properties` with `storeFile`, `storePassword`,
 `keyAlias`, and `keyPassword`. It never falls back to debug signing. Private keys
@@ -73,20 +89,17 @@ links persist the choice; `/app?lang=de` overrides it for the guest app. Static
 `/de/`, `/how-it-works/` and `/de/so-funktionierts/` pages have canonical and hreflang
 links and are listed in `/sitemap.xml`. They work without JavaScript.
 
-After scanning a party QR, tap **Use my favourites**, **YouTube**, or **Spotify**.
-The provider buttons open read-only OAuth when disconnected, then return to the
+After scanning a party QR, tap **Use my favourites** or **YouTube**.
+The YouTube button opens read-only OAuth when disconnected, then returns to the
 same anonymous profile and party with a list picker. Tapping a list imports it.
 The YouTube playlist-link fallback also works without connecting an account.
 Existing favourites stay saved, duplicates count once, and imports fill at most
 30 spaces. Private liked songs are available in the connected list picker.
 
-The backend needs Google web OAuth client credentials and Spotify client credentials.
-Register `https://songvoter.party/api/import/youtube/callback` with Google and
-`https://songvoter.party/api/import/spotify/callback` with Spotify. Google needs
-the YouTube Data API and `youtube.readonly` consent; testing apps need eligible
-test accounts. Spotify needs `playlist-read-private`, `playlist-read-collaborative`
-and `user-library-read`, an eligible developer app owner and authorized test users.
-Its development API only exposes owned/collaborative playlists and saved tracks.
+Configure Google web OAuth credentials on the backend and register
+`https://songvoter.party/api/import/youtube/callback` with Google. Enable the
+YouTube Data API and `youtube.readonly` consent. Testing apps need eligible
+test accounts.
 The Android/iOS return scheme is `com.coflnet.songvoter://import-callback`.
 Provider tokens stay encrypted on the server; an OAuth return requires both the
 original profile session, a device-held proof, and a one-time receipt from the

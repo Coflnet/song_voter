@@ -9,31 +9,32 @@ import 'package:song_voter/playback/auto_dj.dart';
 
 import 'auto_dj_test.dart' show FakeDeck, track;
 
-Party party(int version, String? platform) => Party.fromJson({
-  'id': 'party',
-  'name': 'Kitchen',
-  'ownerId': 'host',
-  'version': version,
-  'members': 2,
-  'platforms': ['youtube', 'spotify'],
-  'queue': [
-    {
-      'song': {'id': 'queued', 'title': 'Request'},
-      'votes': 2,
-      'playable': true,
-      'favourite': false,
-    },
-  ],
-  'currentSong': platform == null
-      ? null
-      : {
-          'id': 'song$version',
-          'title': 'Song $version',
-          'occurences': [
-            {'platform': platform, 'externalId': 'source$version'},
-          ],
+Party party(int version, String? platform, {String queueId = 'queued'}) =>
+    Party.fromJson({
+      'id': 'party',
+      'name': 'Kitchen',
+      'ownerId': 'host',
+      'version': version,
+      'members': 2,
+      'platforms': ['youtube', 'spotify'],
+      'queue': [
+        {
+          'song': {'id': queueId, 'title': 'Request'},
+          'votes': 2,
+          'playable': true,
+          'favourite': false,
         },
-});
+      ],
+      'currentSong': platform == null
+          ? null
+          : {
+              'id': 'song$version',
+              'title': 'Song $version',
+              'occurences': [
+                {'platform': platform, 'externalId': 'source$version'},
+              ],
+            },
+    });
 
 class TestState extends PartyState {
   TestState() : super(SongVoterApi()) {
@@ -41,8 +42,14 @@ class TestState extends PartyState {
     this.party = party(0, 'youtube');
   }
   int calls = 0;
+  Set<String> excluded = {};
   @override
-  Future<Party> advance(int version, {bool local = false}) async {
+  Future<Party> advance(
+    int version, {
+    bool local = false,
+    Set<String> unavailable = const {},
+  }) async {
+    excluded = {...unavailable};
     calls++;
     await Future<void>.delayed(Duration.zero);
     if (version != this.party!.version) throw ApiError('Stale playback', 409);
@@ -97,6 +104,54 @@ class FakePlayer extends PlaybackAdapter {
 }
 
 void main() {
+  test(
+    'a restricted video advances once and keeps its ID out of the rotation',
+    () async {
+      final state = TestState(), youtube = FakePlayer('youtube');
+      final skipped = <String>[];
+      final player = HostPlayback(state, [
+        youtube,
+        FakePlayer('spotify'),
+      ], onSkipped: (song) => skipped.add(song.title));
+      addTearDown(state.dispose);
+      addTearDown(player.dispose);
+      await player.next();
+      youtube.controller.add(const PlaybackEvent('source1', unavailable: true));
+      youtube.controller.add(const PlaybackEvent('source1', unavailable: true));
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+      expect(state.calls, 2);
+      expect(state.excluded, {'song1'});
+      expect(skipped, ['Song 1']);
+      expect(player.error, isNull);
+      await player.next();
+      expect(state.excluded, {'song1'});
+    },
+  );
+
+  test('the last blocked song offers a handoff, retry and local recovery without looping', () async {
+    final state = TestState(), youtube = FakePlayer('youtube');
+    final player = HostPlayback(state, [youtube]);
+    addTearDown(state.dispose);
+    addTearDown(player.dispose);
+    await player.next();
+    state.party = party(1, 'youtube', queueId: 'song1');
+    youtube.controller.add(const PlaybackEvent('source1', unavailable: true));
+    await Future<void>.delayed(Duration.zero);
+    expect(player.canAdvance, isFalse);
+    expect(player.blockedVideo, 'source1');
+    expect(state.calls, 1);
+    await player.retry();
+    expect(player.blockedVideo, isNull);
+    expect(player.canAdvance, isTrue);
+    final deck = FakeDeck();
+    player.addFiles([track('local', deck)]);
+    youtube.controller.add(const PlaybackEvent('source1', unavailable: true));
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+    expect(deck.started, isTrue);
+    expect(youtube.playing, isFalse);
+    expect(state.calls, 2);
+  });
+
   test(
     'private tracks clear the stream once, then return to the voted queue',
     () async {

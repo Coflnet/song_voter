@@ -32,9 +32,18 @@ class GuestApi extends SongVoterApi {
   GuestApi() : super(baseUrl: 'http://localhost');
   final calls = <String>[];
   Completer<dynamic>? action;
+  bool connected = false;
   @override
   Future<dynamic> request(String method, String path, [dynamic body]) async {
     calls.add('$method $path');
+    if (path == '/api/import/spotify/lists') return {'connected': connected};
+    if (path == '/api/import/spotify' && method == 'DELETE') {
+      connected = false;
+      return null;
+    }
+    if (path.startsWith('/api/songs/search?term=')) {
+      throw ApiError('This song is unavailable for playback.', 404);
+    }
     if (path == '/api/lists/favourites') return {'id': 'list', 'songs': []};
     if (path == '/api/party') throw ApiError('Could not create the party.');
     if (path == '/api/party/add' || path.startsWith('/api/party/removeVote/')) {
@@ -56,6 +65,44 @@ Future<void> showGuest(WidgetTester tester, PartyState state) async {
 }
 
 void main() {
+  testWidgets(
+    'a saved Spotify account can disconnect without offering public import',
+    (tester) async {
+      final api = GuestApi()..connected = true;
+      final state = PartyState(api)..ready = true;
+      await showGuest(tester, state);
+      expect(find.text('Spotify'), findsNothing);
+      await tester.tap(find.byTooltip('Your device profile'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Disconnect Spotify'));
+      await tester.pumpAndSettle();
+      expect(api.connected, isFalse);
+      await tester.tap(find.byTooltip('Your device profile'));
+      await tester.pumpAndSettle();
+      expect(find.text('Disconnect Spotify'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'a restricted direct link offers YouTube Music until the next search',
+    (tester) async {
+      final state = PartyState(GuestApi())..ready = true;
+      await showGuest(tester, state);
+      await tester.scrollUntilVisible(
+        find.byTooltip('Search songs'),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await state.search('https://youtu.be/IxuEtL7gxoM');
+      await tester.pumpAndSettle();
+      expect(state.unavailableVideo, 'IxuEtL7gxoM');
+      expect(find.text('Open YouTube Music'), findsOneWidget);
+      await state.search('');
+      await tester.pumpAndSettle();
+      expect(find.text('Open YouTube Music'), findsNothing);
+    },
+  );
+
   testWidgets('usability: search-first', (tester) async {
     final state = PartyState(GuestApi())
       ..ready = true

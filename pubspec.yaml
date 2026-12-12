@@ -1,7 +1,7 @@
 name: song_voter
 description: Your favourites. Everyone's party.
 publish_to: none
-version: 2.2.1+6
+version: 2.2.2+7
 environment:
   sdk: ">=3.13.0 <4.0.0"
 dependencies:

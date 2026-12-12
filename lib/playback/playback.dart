@@ -8,9 +8,14 @@ import '../party_state.dart';
 import 'auto_dj.dart';
 
 class PlaybackEvent {
-  const PlaybackEvent(this.sourceId, {this.ended = false, this.error});
+  const PlaybackEvent(
+    this.sourceId, {
+    this.ended = false,
+    this.unavailable = false,
+    this.error,
+  });
   final String sourceId;
-  final bool ended;
+  final bool ended, unavailable;
   final String? error;
 }
 
@@ -27,7 +32,7 @@ abstract class PlaybackAdapter {
 }
 
 class HostPlayback extends ChangeNotifier {
-  HostPlayback(this.state, this.adapters) {
+  HostPlayback(this.state, this.adapters, {this.onSkipped}) {
     mixer = AutoDjMixer(
       () {
         if (busy || error != null) return;
@@ -46,7 +51,14 @@ class HostPlayback extends ChangeNotifier {
       _subscriptions.add(
         adapter.events.listen((event) {
           if (active != adapter || _sourceId != event.sourceId) return;
-          if (event.error != null) {
+          if (event.unavailable) {
+            final party = state.party;
+            final song = party?.currentSong;
+            if (song == null || party!.version != _playingVersion) return;
+            _unavailable.add(song.id);
+            error = unavailableError;
+            _skipUnavailable();
+          } else if (event.error != null) {
             error = event.error;
             _changed();
           } else if (event.ended && !busy && error == null) {
@@ -58,6 +70,16 @@ class HostPlayback extends ChangeNotifier {
   }
 
   final PartyState state;
+  final void Function(Song)? onSkipped;
+  final _unavailable = <String>{};
+  static const unavailableError =
+      'YouTube can’t play this video here. Try another version or add a local file.';
+  String? get blockedVideo => error == unavailableError ? _sourceId : null;
+  Song? get nextSong {
+    final next = state.party?.nextSong;
+    return _unavailable.contains(next?.id) ? null : next;
+  }
+
   final List<PlaybackAdapter> adapters;
   final List<StreamSubscription<PlaybackEvent>> _subscriptions = [];
   late final AutoDjMixer mixer;
@@ -69,10 +91,25 @@ class HostPlayback extends ChangeNotifier {
   int? _playingVersion;
   bool busy = false, paused = false, _disposed = false;
   bool get playing => active != null || mixer.playing;
-  bool get canAdvance =>
-      pending.isNotEmpty ||
-      mixer.mixing ||
-      state.party?.queue.any((e) => e.playable && e.votes > 0) == true;
+  bool get canAdvance => pending.isNotEmpty || mixer.mixing || canPlayParty;
+  bool get canPlayParty =>
+      state.party?.queue.any(
+        (e) => e.playable && e.votes > 0 && !_unavailable.contains(e.song.id),
+      ) ==
+      true;
+
+  // The iframe can fail before play() returns. Wait for the active transition.
+  void _skipUnavailable() {
+    if (_disposed || busy) return;
+    if (error == unavailableError &&
+        canAdvance &&
+        state.party?.version == _playingVersion) {
+      onSkipped?.call(state.party!.currentSong!);
+      unawaited(next(expectedVersion: _playingVersion, automatic: true));
+    } else {
+      _changed();
+    }
+  }
 
   void _changed() {
     if (!_disposed) notifyListeners();
@@ -140,7 +177,9 @@ class HostPlayback extends ChangeNotifier {
       if (!automatic) await mixer.fadeOut();
       if (_disposed) return;
       await stop();
-      if (!_disposed) await _play(await state.advance(version));
+      if (!_disposed) {
+        await _play(await state.advance(version, unavailable: _unavailable));
+      }
     });
   }
 
@@ -189,6 +228,7 @@ class HostPlayback extends ChangeNotifier {
         await active!.resume();
         paused = false;
       } else {
+        _unavailable.remove(state.party?.currentSong?.id);
         await stop();
         await _play(state.party!);
       }
@@ -224,12 +264,15 @@ class HostPlayback extends ChangeNotifier {
       if (e is ApiError && e.status == 409) await state.refresh();
     } finally {
       busy = false;
-      _changed();
+      _skipUnavailable();
     }
   }
 
   Future<void> _play(Party party) async {
     if (_disposed || party.currentSong == null) return;
+    if (_unavailable.contains(party.currentSong!.id)) {
+      throw ApiError('YouTube cannot play this video here. Retry or skip it.');
+    }
     for (final adapter in adapters) {
       final source = party.currentSong!.sources
           .where(
@@ -271,7 +314,7 @@ class HostPlayback extends ChangeNotifier {
     } finally {
       busy = false;
     }
-    _changed();
+    _skipUnavailable();
   }
 
   Future<void> stop() async {
