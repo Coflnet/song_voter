@@ -14,7 +14,7 @@ RUN flutter analyze && flutter test
 FROM test AS publish
 RUN flutter build web --release --no-pub && sh tool/fingerprint-web.sh
 
-FROM nginx/nginx-unprivileged:1.30.7-alpine@sha256:0c53a1f2890c3526bfd201440f0fd3970e5b78f80630f58284aad0d34b5ec7bd AS final
+FROM nginx/nginx-unprivileged:1.30.7-alpine3.24@sha256:0c53a1f2890c3526bfd201440f0fd3970e5b78f80630f58284aad0d34b5ec7bd AS final
 USER 0
 RUN apk add --no-cache --upgrade busybox busybox-binsh ssl_client libcrypto3 libssl3 libxml2
 USER 101
