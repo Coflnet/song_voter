@@ -16,7 +16,9 @@ RUN flutter build web --release --no-pub && sh tool/fingerprint-web.sh
 
 FROM nginx/nginx-unprivileged:1.30.7-alpine3.24@sha256:0c53a1f2890c3526bfd201440f0fd3970e5b78f80630f58284aad0d34b5ec7bd AS final
 USER 0
-RUN apk add --no-cache --upgrade busybox busybox-binsh ssl_client libcrypto3 libssl3 libxml2
+# Patches newer than the pinned image. CI sets OS_PATCHES to the date so that no older cached layer is reused.
+ARG OS_PATCHES
+RUN apk --no-cache upgrade
 USER 101
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=publish /app/build/web /usr/share/nginx/html
