@@ -1,4 +1,4 @@
-FROM debian:trixie-slim AS build
+FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS build
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates clang g++ curl git unzip zip xz-utils libglu1-mesa && rm -rf /var/lib/apt/lists/*
 RUN git clone --depth 1 --branch 3.47.5 https://github.com/flutter/flutter.git /opt/flutter
 ENV PATH="/opt/flutter/bin:${PATH}"
