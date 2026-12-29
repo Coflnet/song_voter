@@ -14,7 +14,7 @@ RUN flutter analyze && flutter test
 FROM test AS publish
 RUN flutter build web --release --no-pub && sh tool/fingerprint-web.sh
 
-FROM nginx/nginx-unprivileged:1.30.9-alpine3.24@sha256:b21a4fb0c5ab736b3f6f6f268d1b99880a1e5b3d45bab58791280ec317aaa25d AS final
+FROM nginx/nginx-unprivileged:1.30.9-alpine3.24@sha256:b9d79d7aac95e04034fa9db151ec63d82bf3f9dd5fdeca24407901e1e9ff8509 AS final
 USER 0
 # Patches newer than the pinned image. CI sets OS_PATCHES to the date so that no older cached layer is reused.
 ARG OS_PATCHES
